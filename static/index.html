@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Kundli Matchmaker — Reverse Timeframe Discovery &amp; Statistical Engine</title>
+  <title>Kundli Matchmaker — Reverse Timeframe Discovery, Matchmaking &amp; Statistical Engine</title>
   <style>
     :root {
       --bg: #0b1120;
@@ -27,7 +27,7 @@
     }
     header {
       border-bottom: 1px solid var(--border);
-      background: rgba(17, 26, 46, 0.9);
+      background: rgba(17, 26, 46, 0.92);
       backdrop-filter: blur(8px);
       padding: 18px 24px;
       display: flex;
@@ -43,10 +43,10 @@
       background: var(--surface-2);
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 6px;
       cursor: pointer;
-      font-size: 0.88rem;
+      font-size: 0.85rem;
       font-weight: 600;
     }
     .tab-btn.active {
@@ -54,7 +54,7 @@
       color: #0b1120;
       border-color: var(--gold);
     }
-    main { max-width: 1140px; margin: 24px auto; padding: 0 20px 48px; }
+    main { max-width: 1160px; margin: 24px auto; padding: 0 20px 56px; }
     .panel { display: none; }
     .panel.active { display: block; }
     .card {
@@ -64,10 +64,11 @@
       padding: 20px;
       margin-bottom: 20px;
     }
-    h2 { margin: 0 0 12px; font-size: 1.1rem; color: var(--gold); }
+    h2 { margin: 0 0 12px; font-size: 1.08rem; color: var(--gold); }
+    h3 { margin: 14px 0 8px; font-size: 0.96rem; color: var(--accent); }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
       gap: 12px;
     }
     label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
@@ -80,6 +81,13 @@
       border-radius: 6px;
       font-size: 0.9rem;
     }
+    .sub-box {
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 10px;
+      background: rgba(24, 35, 60, 0.45);
+    }
     .actions { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     button.primary {
       background: var(--accent);
@@ -89,7 +97,17 @@
       border-radius: 6px;
       font-weight: 700;
       cursor: pointer;
-      font-size: 0.92rem;
+      font-size: 0.9rem;
+    }
+    button.secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 9px 15px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.88rem;
     }
     button.primary:hover { filter: brightness(1.08); }
     .status { font-size: 0.85rem; color: var(--muted); }
@@ -143,18 +161,22 @@
       font-weight: 700;
     }
     img.chart { width: 100%; border-radius: 8px; border: 1px solid var(--border); margin-top: 12px; }
+    .explain-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }
+    .explain-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 14px; font-size: 0.88rem; }
+    .explain-box strong { color: var(--gold); }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
       <h1>Kundli Matchmaker</h1>
-      <p>Swiss Ephemeris (Lahiri) &bull; Reverse Timeframe Discovery &bull; Ashtakoota Statistical Engine</p>
+      <p>Swiss Ephemeris (Lahiri) &bull; Reverse Timeframe Discovery &bull; Matchmaking Platform &amp; 36-Guna Statistical Engine</p>
     </div>
     <nav class="nav-tabs">
       <button class="tab-btn active" data-tab="timeframe">Reverse Timeframe Search</button>
       <button class="tab-btn" data-tab="compare">Compare Two Kundlis</button>
       <button class="tab-btn" data-tab="kundli">Single Kundli &amp; Panchang</button>
+      <button class="tab-btn" data-tab="matchmaking">Register &amp; Find Matches</button>
       <button class="tab-btn" data-tab="stats">36-Guna Statistical Study</button>
     </nav>
   </header>
@@ -166,8 +188,6 @@
         <h2>Reverse Timeframe Discovery (Sweep Partner Birth Windows)</h2>
         <div class="grid">
           <div><label>Your Birth Date &amp; Time</label><input id="tf-dt" type="datetime-local" value="1999-05-15T10:30" /></div>
-          <div><label>Your Birth Latitude</label><input id="tf-lat" type="number" step="0.0001" value="28.6139" /></div>
-          <div><label>Your Birth Longitude</label><input id="tf-lon" type="number" step="0.0001" value="77.2090" /></div>
           <div><label>Your Gender</label><select id="tf-gender"><option value="male">Male (seek Female)</option><option value="female">Female (seek Male)</option></select></div>
           <div>
             <label>Sweep Mode</label>
@@ -183,6 +203,9 @@
           <div><label>Min Guna Score (/36)</label><input id="tf-min-guna" type="number" value="18" /></div>
           <div><label>Top Lagna-Detailed Limit</label><input id="tf-max-win" type="number" value="50" /></div>
         </div>
+        <div class="sub-box">
+          <div class="grid" id="loc-tf"></div>
+        </div>
         <div class="actions">
           <button class="primary" onclick="runTimeframeSearch()">Discover Compatible Birth Windows</button>
           <span id="tf-status" class="status"></span>
@@ -195,14 +218,18 @@
     <section id="tab-compare" class="panel">
       <div class="card">
         <h2>Compare Two Kundlis (36-Guna Ashtakoota + Dosha &amp; Manglik)</h2>
+        <h3>Person A (Bride)</h3>
         <div class="grid">
-          <div><label>Person A (Bride) Birth Date &amp; Time</label><input id="cmp-b-dt" type="datetime-local" value="1999-05-15T10:30" /></div>
-          <div><label>Person A Lat</label><input id="cmp-b-lat" type="number" step="0.0001" value="28.6139" /></div>
-          <div><label>Person A Lon</label><input id="cmp-b-lon" type="number" step="0.0001" value="77.2090" /></div>
-          <div><label>Person B (Groom) Birth Date &amp; Time</label><input id="cmp-g-dt" type="datetime-local" value="1997-08-20T14:15" /></div>
-          <div><label>Person B Lat</label><input id="cmp-g-lat" type="number" step="0.0001" value="22.5726" /></div>
-          <div><label>Person B Lon</label><input id="cmp-g-lon" type="number" step="0.0001" value="88.3639" /></div>
+          <div><label>Birth Date &amp; Time</label><input id="cmp-b-dt" type="datetime-local" value="1999-05-15T10:30" /></div>
         </div>
+        <div class="sub-box"><div class="grid" id="loc-cmp-a"></div></div>
+
+        <h3>Person B (Groom)</h3>
+        <div class="grid">
+          <div><label>Birth Date &amp; Time</label><input id="cmp-g-dt" type="datetime-local" value="1997-08-20T14:15" /></div>
+        </div>
+        <div class="sub-box"><div class="grid" id="loc-cmp-b"></div></div>
+
         <div class="actions">
           <button class="primary" onclick="runCompare()">Compute 36-Guna Match</button>
           <span id="cmp-status" class="status"></span>
@@ -217,10 +244,9 @@
         <h2>Generate Sidereal Kundli &amp; Panchang</h2>
         <div class="grid">
           <div><label>Birth Date &amp; Time</label><input id="k-dt" type="datetime-local" value="1999-05-15T10:30" /></div>
-          <div><label>Latitude</label><input id="k-lat" type="number" step="0.0001" value="28.6139" /></div>
-          <div><label>Longitude</label><input id="k-lon" type="number" step="0.0001" value="77.2090" /></div>
           <div><label>Ayanamsha</label><select id="k-aya"><option value="lahiri">Lahiri (Chitrapaksha)</option><option value="raman">Raman</option><option value="kp">KP</option></select></div>
         </div>
+        <div class="sub-box"><div class="grid" id="loc-k"></div></div>
         <div class="actions">
           <button class="primary" onclick="runKundli()">Generate Chart</button>
           <span id="k-status" class="status"></span>
@@ -229,18 +255,184 @@
       <div id="k-output"></div>
     </section>
 
-    <!-- 4. STATISTICAL STUDY -->
+    <!-- 4. REGISTER & FIND REGISTERED MATCHES -->
+    <section id="tab-matchmaking" class="panel">
+      <div class="card">
+        <h2>Register Profile &amp; Match With Registered Users</h2>
+        <p class="status" style="margin-top:0;">Register your profile into the database with your precomputed Kundli, then find compatible registered users filtered by Guna score, age, Manglik preference, and city.</p>
+        <div class="grid">
+          <div><label>Full Name</label><input id="reg-name" type="text" placeholder="e.g. Aarav Sen" /></div>
+          <div><label>Email</label><input id="reg-email" type="email" placeholder="aarav@example.com" /></div>
+          <div><label>Gender</label><select id="reg-gender"><option value="male">Male</option><option value="female">Female</option></select></div>
+          <div><label>Birth Date &amp; Time</label><input id="reg-dt" type="datetime-local" value="1998-06-12T08:15" /></div>
+          <div><label>Preferred Min Guna (/36)</label><input id="reg-min-guna" type="number" value="18" /></div>
+          <div><label>Manglik Filter</label><select id="reg-manglik"><option value="cancelled_ok">Allow Mutual Cancellation</option><option value="strict">Strict</option><option value="ignore">Ignore</option></select></div>
+        </div>
+        <div class="sub-box"><div class="grid" id="loc-reg"></div></div>
+        <div class="actions">
+          <button class="primary" onclick="registerAndFindMatches()">Register &amp; Find Compatible Matches</button>
+          <button class="secondary" onclick="loadRegisteredUsers()">Refresh Registered Users</button>
+          <span id="reg-status" class="status"></span>
+        </div>
+      </div>
+      <div id="reg-output"></div>
+    </section>
+
+    <!-- 5. STATISTICAL STUDY -->
     <section id="tab-stats" class="panel">
       <div class="card">
         <h2>Combinatorial &amp; Swiss Ephemeris Distribution of 36-Guna Scores</h2>
-        <p style="color:var(--muted); margin-top:0;">Comparing exact enumeration over all 108 &times; 108 = 11,664 Nakshatra-Pada pairs against 3,000 random birth pairs from 1994&ndash;2002 using Lahiri Swiss Ephemeris.</p>
+        <p style="color:var(--muted); margin-top:0;">
+          This study quantifies the baseline probability distribution of Vedic 36-Guna Ashtakoota compatibility scores across random human birth pairings, comparing exact discrete combinatorics against real astronomical lunar longitudes from the Lahiri Swiss Ephemeris.
+        </p>
         <div id="stats-kpis" class="kpi-row"></div>
         <img class="chart" src="/figures/ashtakoot_score_distribution.svg" alt="Ashtakoota 36-Guna Distribution" />
+
+        <div class="explain-grid">
+          <div class="explain-box">
+            <strong>Blue / Slate Bars (Swiss Ephemeris Cohort, n = 3,000)</strong><br/>
+            Empirical histogram of 3,000 randomly sampled birth-date pairs across 1994&ndash;2002 using real Lahiri Moon longitudes. Blue bars mark scores &ge; 18/36 (traditional pass threshold); slate bars mark scores &lt; 18/36.
+          </div>
+          <div class="explain-box">
+            <strong>Orange Line (Exact 108 &times; 108 Enumeration = 11,664 Pairs)</strong><br/>
+            Exact combinatorial probability curve obtained by evaluating every possible Nakshatra-Pada pairing (108 &times; 108). The near-exact overlap with the bars confirms that real lunar motion induces almost uniform Nakshatra coverage.
+          </div>
+          <div class="explain-box">
+            <strong>Green Dashed Threshold (18 / 36 Gunas) &amp; Dosha Cancellations</strong><br/>
+            Without classical Dosha cancellations, Mean = 20.90/36 and 69.3% pass &ge; 18. Applying traditional Nadi &amp; Bhakoot cancellation rules shifts the Mean to 23.45/36 and raises the pass rate to 80.7% (and &ge; 24/36 from 36.5% to 55.5%).
+          </div>
+        </div>
       </div>
     </section>
   </main>
 
   <script>
+    const PLACES = {
+      "India": {
+        "West Bengal": {
+          "Kolkata": [22.5726, 88.3639, "Asia/Kolkata"],
+          "Suri (Birbhum)": [23.9102, 87.5269, "Asia/Kolkata"],
+          "Durgapur": [23.5204, 87.3119, "Asia/Kolkata"],
+          "Siliguri": [26.7271, 88.3953, "Asia/Kolkata"]
+        },
+        "Delhi NCR": {
+          "New Delhi": [28.6139, 77.2090, "Asia/Kolkata"],
+          "Gurugram": [28.4595, 77.0266, "Asia/Kolkata"],
+          "Noida": [28.5355, 77.3910, "Asia/Kolkata"]
+        },
+        "Rajasthan": {
+          "Jaipur": [26.9124, 75.7873, "Asia/Kolkata"],
+          "Udaipur": [24.5854, 73.7125, "Asia/Kolkata"],
+          "Jodhpur": [26.2389, 73.0243, "Asia/Kolkata"]
+        },
+        "Maharashtra": {
+          "Mumbai": [19.0760, 72.8777, "Asia/Kolkata"],
+          "Pune": [18.5204, 73.8567, "Asia/Kolkata"],
+          "Nagpur": [21.1458, 79.0882, "Asia/Kolkata"]
+        },
+        "Karnataka": {
+          "Bengaluru": [12.9716, 77.5946, "Asia/Kolkata"],
+          "Mysuru": [12.2958, 76.6394, "Asia/Kolkata"]
+        },
+        "Tamil Nadu": {
+          "Chennai": [13.0827, 80.2707, "Asia/Kolkata"],
+          "Coimbatore": [11.0168, 76.9558, "Asia/Kolkata"]
+        },
+        "Telangana": { "Hyderabad": [17.3850, 78.4867, "Asia/Kolkata"] },
+        "Gujarat": {
+          "Ahmedabad": [23.0225, 72.5714, "Asia/Kolkata"],
+          "Surat": [21.1702, 72.8311, "Asia/Kolkata"]
+        },
+        "Uttar Pradesh": {
+          "Lucknow": [26.8467, 80.9462, "Asia/Kolkata"],
+          "Varanasi": [25.3176, 82.9739, "Asia/Kolkata"]
+        },
+        "Bihar": { "Patna": [25.5941, 85.1376, "Asia/Kolkata"] },
+        "Odisha": { "Bhubaneswar": [20.2961, 85.8245, "Asia/Kolkata"] },
+        "Assam": { "Guwahati": [26.1445, 91.7362, "Asia/Kolkata"] },
+        "Kerala": { "Kochi": [9.9312, 76.2673, "Asia/Kolkata"] },
+        "Punjab / Chandigarh": { "Chandigarh": [30.7333, 76.7794, "Asia/Kolkata"] }
+      },
+      "Canada": {
+        "Alberta": { "Edmonton": [53.5461, -113.4938, "America/Edmonton"], "Calgary": [51.0447, -114.0719, "America/Edmonton"] },
+        "British Columbia": { "Vancouver": [49.2827, -123.1207, "America/Vancouver"] },
+        "Ontario": { "Toronto": [43.6532, -79.3832, "America/Toronto"] }
+      },
+      "United Kingdom": {
+        "England": { "London": [51.5072, -0.1276, "Europe/London"], "Cambridge": [52.2053, 0.1218, "Europe/London"] },
+        "Scotland": { "Edinburgh": [55.9533, -3.1883, "Europe/London"] }
+      },
+      "United States": {
+        "New York": { "New York City": [40.7128, -74.0060, "America/New_York"] },
+        "California": { "San Francisco": [37.7749, -122.4194, "America/Los_Angeles"] }
+      }
+    };
+
+    function mountLocationPicker(containerId, prefix, defCountry, defState, defCity) {
+      const el = document.getElementById(containerId);
+      el.innerHTML = `
+        <div><label>Birth Country</label><select id="${prefix}-country"></select></div>
+        <div><label>Birth State / Province</label><select id="${prefix}-state"></select></div>
+        <div><label>Birth City</label><select id="${prefix}-city"></select></div>
+        <div><label>Latitude (Auto-filled)</label><input id="${prefix}-lat" type="number" step="0.0001" /></div>
+        <div><label>Longitude (Auto-filled)</label><input id="${prefix}-lon" type="number" step="0.0001" /></div>
+        <div><label>Timezone</label><input id="${prefix}-tz" type="text" readonly /></div>
+      `;
+      const cSel = document.getElementById(`${prefix}-country`);
+      const sSel = document.getElementById(`${prefix}-state`);
+      const ciSel = document.getElementById(`${prefix}-city`);
+      const latIn = document.getElementById(`${prefix}-lat`);
+      const lonIn = document.getElementById(`${prefix}-lon`);
+      const tzIn = document.getElementById(`${prefix}-tz`);
+
+      Object.keys(PLACES).forEach(c => cSel.add(new Option(c, c)));
+      cSel.value = defCountry;
+
+      function fillStates(pickState, pickCity) {
+        sSel.innerHTML = '';
+        const states = Object.keys(PLACES[cSel.value]);
+        states.forEach(s => sSel.add(new Option(s, s)));
+        sSel.value = pickState && PLACES[cSel.value][pickState] ? pickState : states[0];
+        fillCities(pickCity);
+      }
+
+      function fillCities(pickCity) {
+        ciSel.innerHTML = '';
+        const cities = Object.keys(PLACES[cSel.value][sSel.value]);
+        cities.forEach(ci => ciSel.add(new Option(ci, ci)));
+        ciSel.value = pickCity && PLACES[cSel.value][sSel.value][pickCity] ? pickCity : cities[0];
+        applyCoords();
+      }
+
+      function applyCoords() {
+        const [lat, lon, tz] = PLACES[cSel.value][sSel.value][ciSel.value];
+        latIn.value = lat;
+        lonIn.value = lon;
+        tzIn.value = tz;
+      }
+
+      cSel.addEventListener('change', () => fillStates());
+      sSel.addEventListener('change', () => fillCities());
+      ciSel.addEventListener('change', applyCoords);
+      fillStates(defState, defCity);
+    }
+
+    function readLocation(prefix, dtValue) {
+      return {
+        birth_datetime_local: dtValue + ':00',
+        latitude: parseFloat(document.getElementById(`${prefix}-lat`).value),
+        longitude: parseFloat(document.getElementById(`${prefix}-lon`).value),
+        timezone_name: document.getElementById(`${prefix}-tz`).value || 'Asia/Kolkata',
+        place_name: document.getElementById(`${prefix}-city`).value
+      };
+    }
+
+    mountLocationPicker('loc-tf', 'tf', 'India', 'Delhi NCR', 'New Delhi');
+    mountLocationPicker('loc-cmp-a', 'cmp-a', 'India', 'Delhi NCR', 'New Delhi');
+    mountLocationPicker('loc-cmp-b', 'cmp-b', 'India', 'West Bengal', 'Kolkata');
+    mountLocationPicker('loc-k', 'k', 'India', 'Delhi NCR', 'New Delhi');
+    mountLocationPicker('loc-reg', 'reg', 'India', 'West Bengal', 'Kolkata');
+
     document.querySelectorAll('.tab-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -248,6 +440,7 @@
         btn.classList.add('active');
         document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
         if (btn.dataset.tab === 'stats') loadStats();
+        if (btn.dataset.tab === 'matchmaking') loadRegisteredUsers();
       });
     });
 
@@ -273,12 +466,7 @@
       try {
         const mode = document.getElementById('tf-mode').value;
         const payload = {
-          birth: {
-            birth_datetime_local: document.getElementById('tf-dt').value + ':00',
-            latitude: parseFloat(document.getElementById('tf-lat').value),
-            longitude: parseFloat(document.getElementById('tf-lon').value),
-            timezone_name: 'Asia/Kolkata'
-          },
+          birth: readLocation('tf', document.getElementById('tf-dt').value),
           user_gender: document.getElementById('tf-gender').value,
           min_age: parseInt(document.getElementById('tf-min-age').value, 10),
           max_age: parseInt(document.getElementById('tf-max-age').value, 10),
@@ -291,9 +479,7 @@
           payload.custom_end_date = document.getElementById('tf-end-date').value;
         }
         const data = await postJSON('/timeframe/search', payload);
-        const bestScore = data.score_groups && data.score_groups.length ? data.score_groups[0].score : 0;
-        st.textContent = `Scanned ${data.total_days_scanned} days (${data.timeframe_start} to ${data.timeframe_end}) — ${data.total_matching_windows} total matching windows across ${(data.score_groups || []).length} score divisions`;
-
+        st.textContent = `Scanned ${data.total_days_scanned} days (${data.timeframe_start} to ${data.timeframe_end}) — ${data.total_matching_windows} matching windows across ${(data.score_groups || []).length} score divisions`;
         window._tfData = data;
         window._tfActiveScoreIdx = 0;
         window._tfPage = 1;
@@ -301,16 +487,8 @@
       } catch (e) { st.textContent = 'Error: ' + e.message; }
     }
 
-    function selectScoreGroup(idx) {
-      window._tfActiveScoreIdx = idx;
-      window._tfPage = 1;
-      renderTimeframeResults();
-    }
-
-    function selectScorePage(p) {
-      window._tfPage = p;
-      renderTimeframeResults();
-    }
+    function selectScoreGroup(idx) { window._tfActiveScoreIdx = idx; window._tfPage = 1; renderTimeframeResults(); }
+    function selectScorePage(p) { window._tfPage = p; renderTimeframeResults(); }
 
     function renderTimeframeResults() {
       const data = window._tfData;
@@ -371,19 +549,9 @@
       st.textContent = 'Computing...';
       try {
         const data = await postJSON('/matches/kundli-compare', {
-          birth_a: {
-            birth_datetime_local: document.getElementById('cmp-b-dt').value + ':00',
-            latitude: parseFloat(document.getElementById('cmp-b-lat').value),
-            longitude: parseFloat(document.getElementById('cmp-b-lon').value),
-            timezone_name: 'Asia/Kolkata'
-          },
+          birth_a: readLocation('cmp-a', document.getElementById('cmp-b-dt').value),
           gender_a: 'female',
-          birth_b: {
-            birth_datetime_local: document.getElementById('cmp-g-dt').value + ':00',
-            latitude: parseFloat(document.getElementById('cmp-g-lat').value),
-            longitude: parseFloat(document.getElementById('cmp-g-lon').value),
-            timezone_name: 'Asia/Kolkata'
-          },
+          birth_b: readLocation('cmp-b', document.getElementById('cmp-g-dt').value),
           gender_b: 'male',
           allow_dosha_cancellations: true
         });
@@ -413,15 +581,9 @@
       const st = document.getElementById('k-status');
       st.textContent = 'Generating...';
       try {
-        const res = await postJSON('/kundli/generate', {
-          birth: {
-            birth_datetime_local: document.getElementById('k-dt').value + ':00',
-            latitude: parseFloat(document.getElementById('k-lat').value),
-            longitude: parseFloat(document.getElementById('k-lon').value),
-            timezone_name: 'Asia/Kolkata',
-            ayanamsha: document.getElementById('k-aya').value
-          }
-        });
+        const birth = readLocation('k', document.getElementById('k-dt').value);
+        birth.ayanamsha = document.getElementById('k-aya').value;
+        const res = await postJSON('/kundli/generate', { birth });
         const c = res.kundli;
         st.textContent = `${c.moon_rashi_name} · ${c.moon_nakshatra_name} (Pada ${c.moon_pada})`;
         const rows = Object.values(c.planets).map(p => `
@@ -443,6 +605,68 @@
             <table><thead><tr><th>Body</th><th>Rashi</th><th>Nakshatra</th><th>House</th><th>Retro</th></tr></thead><tbody>${rows}</tbody></table>
           </div>`;
       } catch (e) { st.textContent = 'Error: ' + e.message; }
+    }
+
+    async function registerAndFindMatches() {
+      const st = document.getElementById('reg-status');
+      const name = document.getElementById('reg-name').value.trim();
+      const email = document.getElementById('reg-email').value.trim();
+      if (!name || !email) { st.textContent = 'Please enter Full Name and Email.'; return; }
+      st.textContent = 'Registering profile and computing Kundli...';
+      try {
+        const reg = await postJSON('/users/register', {
+          full_name: name,
+          email: email,
+          gender: document.getElementById('reg-gender').value,
+          birth: readLocation('reg', document.getElementById('reg-dt').value),
+          city: document.getElementById('reg-city').value,
+          state: document.getElementById('reg-state').value,
+          country: document.getElementById('reg-country').value
+        });
+        await findMatchesForUser(reg.id, reg.full_name);
+      } catch (e) { st.textContent = 'Error: ' + e.message; }
+    }
+
+    async function findMatchesForUser(userId, label) {
+      const st = document.getElementById('reg-status');
+      const minGuna = parseFloat(document.getElementById('reg-min-guna').value || '18');
+      const manglikMode = document.getElementById('reg-manglik').value;
+      const m = await postJSON(`/matches/find/${userId}`, {
+        min_guna_score: minGuna,
+        manglik_mode: manglikMode,
+        allow_dosha_cancellations: true
+      });
+      st.textContent = `Found ${m.matches.length} compatible registered matches for ${label}`;
+      const mRows = m.matches.map(x => `
+        <tr>
+          <td><strong>${x.partner.full_name}</strong><br/><span class="lagna-slot">${x.partner.city || x.partner.place_name || ''} (${x.partner.age_years} yrs)</span></td>
+          <td>${x.partner.moon_rashi_name}<br/><span class="lagna-slot">${x.partner.moon_nakshatra_name}</span></td>
+          <td><strong>${x.ashtakoota.effective_total.toFixed(1)} / 36</strong></td>
+          <td>${x.ashtakoota.overall_verdict}</td>
+        </tr>`).join('') || '<tr><td colspan="4" class="status">No opposite-gender registered matches met the threshold yet. Register another profile to see live matching!</td></tr>';
+      document.getElementById('reg-output').innerHTML = `
+        <div class="card">
+          <h2>Compatible Registered Matches for ${label}</h2>
+          <table><thead><tr><th>Partner</th><th>Moon Rashi &amp; Nakshatra</th><th>Guna Score</th><th>Verdict</th></tr></thead><tbody>${mRows}</tbody></table>
+        </div>`;
+    }
+
+    async function loadRegisteredUsers() {
+      const res = await fetch('/users');
+      const users = await res.json();
+      if (!users.length) return;
+      const uRows = users.map(u => `
+        <tr>
+          <td><strong>${u.full_name}</strong> (${u.gender}, ${u.age_years}y)</td>
+          <td>${u.city || u.place_name || '-'}</td>
+          <td>${u.moon_rashi_name} &bull; ${u.moon_nakshatra_name}</td>
+          <td><button class="secondary" onclick="findMatchesForUser(${u.id}, '${u.full_name.replace(/'/g, '')}')">Find Matches</button></td>
+        </tr>`).join('');
+      document.getElementById('reg-output').innerHTML = `
+        <div class="card">
+          <h2>Registered Platform Users (${users.length})</h2>
+          <table><thead><tr><th>User</th><th>Birthplace</th><th>Moon &amp; Nakshatra</th><th>Action</th></tr></thead><tbody>${uRows}</tbody></table>
+        </div>`;
     }
 
     async function loadStats() {
