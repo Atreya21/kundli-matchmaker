@@ -1,7 +1,7 @@
 # Kundli Matchmaker: Reverse Timeframe Discovery, Matchmaking & 36-Guna Statistical Engine
 
-**Live Interactive Web App (Full-Stack FastAPI + Neon PostgreSQL):** [https://kundli-matchmaker.onrender.com/](https://kundli-matchmaker.onrender.com/)  
-**Static Client-Side Mirror (GitHub Pages):** [https://atreya21.github.io/kundli-matchmaker/](https://atreya21.github.io/kundli-matchmaker/)
+**Live Interactive Web App (Full-Stack FastAPI + Neon PostgreSQL):** [https://kundli-matchmaker.onrender.com/](https://kundli-matchmaker.onrender.com/) *(Free-tier cloud instance: initial cold-start wake-up takes ~30–50s if idle)*  
+**Static Client-Side Mirror (GitHub Pages):** [https://atreya21.github.io/kundli-matchmaker/](https://atreya21.github.io/kundli-matchmaker/) *(Instant load, client-side only)*
 
 A computational Vedic astronomy, privacy-first matchmaking platform, and finite-sample statistical compatibility project built with `pyswisseph` (Swiss Ephemeris, Lahiri/Raman/KP Ayanamsha), FastAPI, SQLAlchemy (PostgreSQL / SQLite), and an interactive browser UI.
 
