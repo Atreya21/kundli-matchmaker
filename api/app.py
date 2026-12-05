@@ -106,11 +106,19 @@ def _compute_age_years(birth_utc_iso: str, ref_utc: Optional[datetime] = None) -
     return max(0, years)
 
 
-def _to_user_summary(row: UserProfile) -> UserSummary:
+def _mask_email(email: str) -> str:
+    if "@" not in email:
+        return "***"
+    local, domain = email.split("@", 1)
+    prefix = local[:2] if len(local) > 2 else local[:1]
+    return f"{prefix}***@{domain}"
+
+
+def _to_user_summary(row: UserProfile, mask_email: bool = False) -> UserSummary:
     return UserSummary(
         id=row.id,
         full_name=row.full_name,
-        email=row.email,
+        email=_mask_email(row.email) if mask_email else row.email,
         gender=row.gender,
         age_years=_compute_age_years(row.birth_utc_iso),
         birth_datetime_local=row.birth_datetime_local,
@@ -287,7 +295,7 @@ def api_list_users(
     if name and name.strip():
         q = q.filter(UserProfile.full_name.ilike(f"%{name.strip()}%"))
     rows = q.offset(skip).limit(limit).all()
-    return [_to_user_summary(r) for r in rows]
+    return [_to_user_summary(r, mask_email=True) for r in rows]
 
 
 @app.get("/users/{user_id}", response_model=UserDetailResponse)
@@ -296,7 +304,7 @@ def api_get_user(user_id: int, db: Session = Depends(get_db)) -> UserDetailRespo
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     chart = KundliChart.model_validate_json(row.kundli_json)
-    return UserDetailResponse(profile=_to_user_summary(row), kundli=chart)
+    return UserDetailResponse(profile=_to_user_summary(row, mask_email=True), kundli=chart)
 
 
 @app.post("/matches/kundli-compare", response_model=KundliCompareResponse)
@@ -634,7 +642,7 @@ def api_find_matches(
 
         matched.append(
             MatchedPartnerResult(
-                partner=_to_user_summary(cand),
+                partner=_to_user_summary(cand, mask_email=True),
                 ashtakoota=res,
                 matches_optimal_nakshatra=(res.effective_total >= 24.0 and res.manglik_compatible),
                 rank_score=rank_score,
