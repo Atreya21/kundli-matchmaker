@@ -44,6 +44,7 @@ class TimeframeSearchRequest(BaseModel):
 class UserRegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=1, max_length=120)
     email: str = Field(..., min_length=3, max_length=255)
+    pin: str = Field(default="0000", min_length=4, max_length=16)
     gender: Literal["male", "female", "other"]
     birth: BirthDetails
 
@@ -159,3 +160,28 @@ class FindMatchesResponse(BaseModel):
     total_candidates_evaluated: int
     total_matches_returned: int
     matches: List[MatchedPartnerResult]
+
+
+class PersonalMatchRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    pin: str = Field(..., min_length=4, max_length=16)
+    min_guna_score: float = Field(default=18.0, ge=0.0, le=36.0)
+    manglik_mode: Literal["strict", "cancelled_ok", "ignore"] = "cancelled_ok"
+    allow_dosha_cancellations: bool = True
+    limit: int = Field(default=25, ge=1, le=200)
+
+
+class ChatSendRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    pin: str = Field(..., min_length=4, max_length=16)
+    receiver_id: int
+    body: str = Field(..., min_length=1, max_length=2000)
+
+
+class ChatMessageResponse(BaseModel):
+    id: int
+    sender_id: int
+    sender_name: str
+    receiver_id: int
+    body: str
+    created_at: datetime

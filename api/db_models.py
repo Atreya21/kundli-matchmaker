@@ -69,4 +69,19 @@ class UserProfile(Base):
     verification_provider = Column(String(40), nullable=True)
     verification_note = Column(Text, nullable=True)
 
+    # Personal access PIN hash (protects personal matches and chat)
+    pin_hash = Column(String(128), nullable=True)
+
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class DirectMessage(Base):
+    """In-app chat message between two matched registered users."""
+
+    __tablename__ = "direct_messages"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    sender_id = Column(Integer, nullable=False, index=True)
+    receiver_id = Column(Integer, nullable=False, index=True)
+    body = Column(Text, nullable=False)
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))

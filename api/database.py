@@ -21,9 +21,16 @@ class Base(DeclarativeBase):
 
 def init_db() -> None:
     """Create tables if they do not exist."""
+    from sqlalchemy import inspect, text
     from . import db_models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    insp = inspect(engine)
+    if "user_profiles" in insp.get_table_names():
+        cols = {c["name"] for c in insp.get_columns("user_profiles")}
+        if "pin_hash" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE user_profiles ADD COLUMN pin_hash VARCHAR(128)"))
 
 
 def get_db() -> Generator[Session, None, None]:

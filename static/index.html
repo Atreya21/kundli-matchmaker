@@ -176,7 +176,8 @@
       <button class="tab-btn active" data-tab="timeframe">Reverse Timeframe Search</button>
       <button class="tab-btn" data-tab="compare">Compare Two Kundlis</button>
       <button class="tab-btn" data-tab="kundli">Single Kundli &amp; Panchang</button>
-      <button class="tab-btn" data-tab="matchmaking">Register &amp; Find Matches</button>
+      <button class="tab-btn" data-tab="matchmaking">My Matches (Private)</button>
+      <button class="tab-btn" data-tab="chat">Chat with Matches</button>
       <button class="tab-btn" data-tab="stats">36-Guna Statistical Study</button>
     </nav>
   </header>
@@ -189,6 +190,7 @@
         <div class="grid">
           <div><label>Your Full Name (to save &amp; match)</label><input id="tf-name" type="text" placeholder="Optional — e.g. Atreya Ghoshal" /></div>
           <div><label>Your Email (for saving profile)</label><input id="tf-email" type="email" placeholder="Optional — name@example.com" /></div>
+          <div><label>Personal PIN (4+ chars, private)</label><input id="tf-pin" type="password" placeholder="Optional — e.g. 1234" /></div>
           <div><label>Your Birth Date &amp; Time</label><input id="tf-dt" type="datetime-local" value="1999-05-15T10:30" /></div>
           <div><label>Your Gender</label><select id="tf-gender"><option value="male">Male (seek Female)</option><option value="female">Female (seek Male)</option></select></div>
           <div>
@@ -258,14 +260,29 @@
       <div id="k-output"></div>
     </section>
 
-    <!-- 4. REGISTER & FIND REGISTERED MATCHES -->
+    <!-- 4. PRIVATE PERSONAL MATCHMAKING -->
     <section id="tab-matchmaking" class="panel">
       <div class="card">
-        <h2>Register Profile &amp; Match With Registered Users</h2>
-        <p class="status" style="margin-top:0;">Register your profile into the database with your precomputed Kundli, then find compatible registered users filtered by Guna score, age, Manglik preference, and city.</p>
+        <h2>Returning User: View Your Personal Matches (Private)</h2>
+        <p class="status" style="margin-top:0;">For privacy, each user can only view matches for their own profile. Sign in with your registered Email and Personal PIN.</p>
+        <div class="grid">
+          <div><label>Registered Email</label><input id="login-email" type="email" placeholder="you@example.com" /></div>
+          <div><label>Personal PIN</label><input id="login-pin" type="password" placeholder="4+ characters" /></div>
+          <div><label>Min Guna (/36)</label><input id="login-min-guna" type="number" value="18" /></div>
+          <div><label>Manglik Filter</label><select id="login-manglik"><option value="cancelled_ok">Allow Mutual Cancellation</option><option value="strict">Strict</option><option value="ignore">Ignore</option></select></div>
+        </div>
+        <div class="actions">
+          <button class="primary" onclick="findMyPersonalMatches()">Find My Matches</button>
+          <span id="login-status" class="status"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>New User: Register Your Profile &amp; Find Matches</h2>
         <div class="grid">
           <div><label>Full Name</label><input id="reg-name" type="text" placeholder="e.g. Aarav Sen" /></div>
           <div><label>Email</label><input id="reg-email" type="email" placeholder="aarav@example.com" /></div>
+          <div><label>Personal PIN (4+ chars)</label><input id="reg-pin" type="password" placeholder="e.g. 4821" /></div>
           <div><label>Gender</label><select id="reg-gender"><option value="male">Male</option><option value="female">Female</option></select></div>
           <div><label>Birth Date &amp; Time</label><input id="reg-dt" type="datetime-local" value="1998-06-12T08:15" /></div>
           <div><label>Preferred Min Guna (/36)</label><input id="reg-min-guna" type="number" value="18" /></div>
@@ -273,13 +290,27 @@
         </div>
         <div class="sub-box"><div class="grid" id="loc-reg"></div></div>
         <div class="actions">
-          <button class="primary" onclick="registerAndFindMatches()">Register &amp; Find Compatible Matches</button>
-          <input id="reg-search-name" type="text" placeholder="Search saved user by name..." style="max-width:230px;" />
-          <button class="secondary" onclick="loadRegisteredUsers()">Search / Refresh Users</button>
+          <button class="primary" onclick="registerAndFindMatches()">Register &amp; Find My Matches</button>
           <span id="reg-status" class="status"></span>
         </div>
       </div>
       <div id="reg-output"></div>
+    </section>
+
+    <!-- 5. CHAT WITH MATCHES -->
+    <section id="tab-chat" class="panel">
+      <div class="card">
+        <h2>Connect &amp; Chat With Your Compatible Matches</h2>
+        <p id="chat-header-status" class="status" style="margin-top:0;">Sign in or register under "My Matches (Private)" and click "Chat" next to any matched profile to start messaging.</p>
+        <div id="chat-thread-box" style="max-height:340px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:12px; background:var(--bg); margin-bottom:12px;">
+          <p class="status">No active conversation selected.</p>
+        </div>
+        <div class="actions">
+          <input id="chat-input" type="text" placeholder="Write a message to your match..." style="flex:1; min-width:220px;" />
+          <button class="primary" onclick="sendChatMessage()">Send Message</button>
+          <button class="secondary" onclick="refreshChatThread()">Refresh</button>
+        </div>
+      </div>
     </section>
 
     <!-- 5. STATISTICAL STUDY -->
@@ -497,16 +528,25 @@
         renderTimeframeResults();
 
         if (alsoRegister) {
+          const pin = (document.getElementById('tf-pin').value || '').trim();
+          if (pin.length < 4) {
+            st.textContent = 'Please enter a Personal PIN (4+ characters) to protect your saved profile.';
+            return;
+          }
           const reg = await postJSON('/users/register', {
             full_name: fullName,
             email: email,
+            pin: pin,
             gender: document.getElementById('tf-gender').value,
             birth: birthObj,
             city: document.getElementById('tf-city').value,
             state: document.getElementById('tf-state').value,
             country: document.getElementById('tf-country').value
           });
-          const m = await postJSON(`/matches/find/${reg.id}`, {
+          window._auth = { email, pin, id: reg.profile ? reg.profile.id : reg.id, name: fullName };
+          const m = await postJSON('/matches/find/me', {
+            email,
+            pin,
             min_guna_score: parseFloat(document.getElementById('tf-min-guna').value || '18'),
             manglik_mode: 'cancelled_ok',
             allow_dosha_cancellations: true
@@ -516,12 +556,12 @@
               <td><strong>${x.partner.full_name}</strong><br/><span class="lagna-slot">${x.partner.city || x.partner.place_name || ''} (${x.partner.age_years} yrs)</span></td>
               <td>${x.partner.moon_rashi_name}<br/><span class="lagna-slot">${x.partner.moon_nakshatra_name}</span></td>
               <td><strong>${x.ashtakoota.effective_total.toFixed(1)} / 36</strong></td>
-              <td>${x.ashtakoota.overall_verdict}</td>
-            </tr>`).join('') || '<tr><td colspan="4" class="status">Profile saved! No opposite-gender registered users matched yet — future users will see your profile automatically.</td></tr>';
+              <td><button class="secondary" onclick="openChatWithPartner(${x.partner.id}, '${x.partner.full_name.replace(/'/g, '')}')">Chat</button></td>
+            </tr>`).join('') || '<tr><td colspan="4" class="status">Profile saved privately! No opposite-gender registered users matched yet — sign in under "My Matches (Private)" anytime to check new users.</td></tr>';
           document.getElementById('tf-output').insertAdjacentHTML('afterbegin', `
             <div class="card">
-              <h2>Saved Profile: ${reg.full_name} &mdash; Compatible Registered Users (${m.matches.length})</h2>
-              <table><thead><tr><th>Partner</th><th>Moon &amp; Nakshatra</th><th>Guna Score</th><th>Verdict</th></tr></thead><tbody>${mRows}</tbody></table>
+              <h2>Saved Profile: ${fullName} &mdash; Your Personal Registered Matches (${m.matches.length})</h2>
+              <table><thead><tr><th>Partner</th><th>Moon &amp; Nakshatra</th><th>Guna Score</th><th>Connect</th></tr></thead><tbody>${mRows}</tbody></table>
             </div>`);
         }
       } catch (e) { st.textContent = 'Error: ' + e.message; }
@@ -647,71 +687,118 @@
       } catch (e) { st.textContent = 'Error: ' + e.message; }
     }
 
+    async function findMyPersonalMatches() {
+      const st = document.getElementById('login-status');
+      const email = document.getElementById('login-email').value.trim();
+      const pin = document.getElementById('login-pin').value.trim();
+      if (!email || pin.length < 4) { st.textContent = 'Enter your registered Email and 4+ char PIN.'; return; }
+      st.textContent = 'Verifying your profile & finding matches...';
+      try {
+        const m = await postJSON('/matches/find/me', {
+          email,
+          pin,
+          min_guna_score: parseFloat(document.getElementById('login-min-guna').value || '18'),
+          manglik_mode: document.getElementById('login-manglik').value,
+          allow_dosha_cancellations: true
+        });
+        window._auth = { email, pin, id: m.seeker.id, name: m.seeker.full_name };
+        st.textContent = `Signed in as ${m.seeker.full_name} — ${m.matches.length} personal matches found`;
+        renderPersonalMatches(m.seeker.full_name, m.matches);
+      } catch (e) { st.textContent = 'Login failed: ' + e.message; }
+    }
+
     async function registerAndFindMatches() {
       const st = document.getElementById('reg-status');
       const name = document.getElementById('reg-name').value.trim();
       const email = document.getElementById('reg-email').value.trim();
-      if (!name || !email) { st.textContent = 'Please enter Full Name and Email.'; return; }
-      st.textContent = 'Registering profile and computing Kundli...';
+      const pin = document.getElementById('reg-pin').value.trim();
+      if (!name || !email || pin.length < 4) { st.textContent = 'Enter Full Name, Email, and a 4+ character PIN.'; return; }
+      st.textContent = 'Registering your private profile...';
       try {
         const reg = await postJSON('/users/register', {
           full_name: name,
           email: email,
+          pin: pin,
           gender: document.getElementById('reg-gender').value,
           birth: readLocation('reg', document.getElementById('reg-dt').value),
           city: document.getElementById('reg-city').value,
           state: document.getElementById('reg-state').value,
           country: document.getElementById('reg-country').value
         });
-        await findMatchesForUser(reg.id, reg.full_name);
+        window._auth = { email, pin, id: reg.profile.id, name: reg.profile.full_name };
+        const m = await postJSON('/matches/find/me', {
+          email,
+          pin,
+          min_guna_score: parseFloat(document.getElementById('reg-min-guna').value || '18'),
+          manglik_mode: document.getElementById('reg-manglik').value,
+          allow_dosha_cancellations: true
+        });
+        st.textContent = `Registered ${reg.profile.full_name} — ${m.matches.length} personal matches found`;
+        renderPersonalMatches(reg.profile.full_name, m.matches);
       } catch (e) { st.textContent = 'Error: ' + e.message; }
     }
 
-    async function findMatchesForUser(userId, label) {
-      const st = document.getElementById('reg-status');
-      const minGuna = parseFloat(document.getElementById('reg-min-guna').value || '18');
-      const manglikMode = document.getElementById('reg-manglik').value;
-      const m = await postJSON(`/matches/find/${userId}`, {
-        min_guna_score: minGuna,
-        manglik_mode: manglikMode,
-        allow_dosha_cancellations: true
-      });
-      st.textContent = `Found ${m.matches.length} compatible registered matches for ${label}`;
-      const mRows = m.matches.map(x => `
+    function renderPersonalMatches(label, matches) {
+      const mRows = matches.map(x => `
         <tr>
           <td><strong>${x.partner.full_name}</strong><br/><span class="lagna-slot">${x.partner.city || x.partner.place_name || ''} (${x.partner.age_years} yrs)</span></td>
           <td>${x.partner.moon_rashi_name}<br/><span class="lagna-slot">${x.partner.moon_nakshatra_name}</span></td>
           <td><strong>${x.ashtakoota.effective_total.toFixed(1)} / 36</strong></td>
           <td>${x.ashtakoota.overall_verdict}</td>
-        </tr>`).join('') || '<tr><td colspan="4" class="status">No opposite-gender registered matches met the threshold yet. Register another profile to see live matching!</td></tr>';
+          <td><button class="secondary" onclick="openChatWithPartner(${x.partner.id}, '${x.partner.full_name.replace(/'/g, '')}')">Chat</button></td>
+        </tr>`).join('') || '<tr><td colspan="5" class="status">No opposite-gender registered matches met your threshold yet. Check back anytime using your Email + PIN!</td></tr>';
       document.getElementById('reg-output').innerHTML = `
         <div class="card">
-          <h2>Compatible Registered Matches for ${label}</h2>
-          <table><thead><tr><th>Partner</th><th>Moon Rashi &amp; Nakshatra</th><th>Guna Score</th><th>Verdict</th></tr></thead><tbody>${mRows}</tbody></table>
+          <h2>Your Personal Compatible Matches (${label})</h2>
+          <table><thead><tr><th>Partner</th><th>Moon Rashi &amp; Nakshatra</th><th>Guna Score</th><th>Verdict</th><th>Connect</th></tr></thead><tbody>${mRows}</tbody></table>
         </div>`;
     }
 
-    async function loadRegisteredUsers() {
-      const q = (document.getElementById('reg-search-name') && document.getElementById('reg-search-name').value.trim()) || '';
-      const url = q ? `/users?name=${encodeURIComponent(q)}` : '/users';
-      const res = await fetch(url);
-      const users = await res.json();
-      if (!users.length) {
-        document.getElementById('reg-output').innerHTML = `<div class="card"><p class="status">${q ? 'No registered user matched "' + q + '".' : 'No registered users in the database yet.'}</p></div>`;
+    function openChatWithPartner(partnerId, partnerName) {
+      window._chatPartner = { id: partnerId, name: partnerName };
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      document.querySelector('[data-tab="chat"]').classList.add('active');
+      document.getElementById('tab-chat').classList.add('active');
+      document.getElementById('chat-header-status').textContent = `Chatting privately with ${partnerName} (as ${window._auth ? window._auth.name : ''})`;
+      refreshChatThread();
+    }
+
+    async function refreshChatThread() {
+      const box = document.getElementById('chat-thread-box');
+      if (!window._auth || !window._chatPartner) {
+        box.innerHTML = '<p class="status">Sign in under "My Matches (Private)" and click "Chat" on a match first.</p>';
         return;
       }
-      const uRows = users.map(u => `
-        <tr>
-          <td><strong>${u.full_name}</strong> (${u.gender}, ${u.age_years}y)</td>
-          <td>${u.city || u.place_name || '-'}</td>
-          <td>${u.moon_rashi_name} &bull; ${u.moon_nakshatra_name}</td>
-          <td><button class="secondary" onclick="findMatchesForUser(${u.id}, '${u.full_name.replace(/'/g, '')}')">Find Matches</button></td>
-        </tr>`).join('');
-      document.getElementById('reg-output').innerHTML = `
-        <div class="card">
-          <h2>Registered Platform Users (${users.length})</h2>
-          <table><thead><tr><th>User</th><th>Birthplace</th><th>Moon &amp; Nakshatra</th><th>Action</th></tr></thead><tbody>${uRows}</tbody></table>
+      const url = `/chat/thread/${window._chatPartner.id}?email=${encodeURIComponent(window._auth.email)}&pin=${encodeURIComponent(window._auth.pin)}`;
+      const res = await fetch(url);
+      if (!res.ok) { box.innerHTML = '<p class="status">Could not load messages.</p>'; return; }
+      const msgs = await res.json();
+      box.innerHTML = msgs.map(m => {
+        const mine = m.sender_id === window._auth.id;
+        return `<div style="margin-bottom:8px; text-align:${mine ? 'right' : 'left'};">
+          <span style="display:inline-block; padding:7px 11px; border-radius:8px; background:${mine ? 'rgba(56,189,248,0.18)' : 'var(--surface-2)'}; border:1px solid var(--border); max-width:78%; text-align:left;">
+            <strong style="font-size:0.75rem; color:var(--gold);">${m.sender_name}</strong><br/>
+            <span>${m.body}</span>
+          </span>
         </div>`;
+      }).join('') || '<p class="status">No messages yet. Say hello!</p>';
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendChatMessage() {
+      if (!window._auth || !window._chatPartner) return;
+      const inp = document.getElementById('chat-input');
+      const body = inp.value.trim();
+      if (!body) return;
+      await postJSON('/chat/send', {
+        email: window._auth.email,
+        pin: window._auth.pin,
+        receiver_id: window._chatPartner.id,
+        body
+      });
+      inp.value = '';
+      await refreshChatThread();
     }
 
     async function loadStats() {

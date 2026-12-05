@@ -82,3 +82,65 @@ def test_frontend_and_statistical_study_endpoints():
         tf_data = res_tf.json()
         assert tf_data["total_days_scanned"] >= 45
         assert len(tf_data["top_windows"]) > 0
+
+
+def test_private_personal_matches_and_chat(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from api.database import Base, get_db
+
+    db_path = tmp_path / "chat_test.db"
+    engine = create_engine(f"sqlite:///{db_path}", connect_args={"check_same_thread": False})
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            r1 = client.post("/users/register", json={
+                "full_name": "Riya Sen",
+                "email": "riya@example.com",
+                "pin": "1111",
+                "gender": "female",
+                "birth": {"birth_datetime_local": "1999-05-15T10:30:00", "latitude": 22.5726, "longitude": 88.3639, "timezone_name": "Asia/Kolkata"},
+            })
+            assert r1.status_code == 201
+            riya_id = r1.json()["profile"]["id"]
+
+            r2 = client.post("/users/register", json={
+                "full_name": "Aarav Roy",
+                "email": "aarav@example.com",
+                "pin": "2222",
+                "gender": "male",
+                "birth": {"birth_datetime_local": "1997-08-20T14:15:00", "latitude": 28.6139, "longitude": 77.2090, "timezone_name": "Asia/Kolkata"},
+            })
+            assert r2.status_code == 201
+
+            # Wrong PIN rejected
+            bad = client.post("/matches/find/me", json={"email": "aarav@example.com", "pin": "9999", "min_guna_score": 0})
+            assert bad.status_code == 401
+
+            # Right PIN returns only Aarav's matches with Riya's email masked
+            ok = client.post("/matches/find/me", json={"email": "aarav@example.com", "pin": "2222", "min_guna_score": 0, "manglik_mode": "ignore"})
+            assert ok.status_code == 200
+            matches = ok.json()["matches"]
+            assert len(matches) == 1
+            assert matches[0]["partner"]["full_name"] == "Riya Sen"
+            assert matches[0]["partner"]["email"] == "private"
+
+            # Chat send and fetch
+            msg = client.post("/chat/send", json={"email": "aarav@example.com", "pin": "2222", "receiver_id": riya_id, "body": "Hi Riya, our Ashtakoota score looks great!"})
+            assert msg.status_code == 201
+            thread = client.get(f"/chat/thread/{riya_id}", params={"email": "aarav@example.com", "pin": "2222"})
+            assert thread.status_code == 200
+            assert len(thread.json()) == 1
+            assert thread.json()[0]["sender_name"] == "Aarav Roy"
+    finally:
+        app.dependency_overrides.clear()

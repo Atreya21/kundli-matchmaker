@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from contextlib import asynccontextmanager
@@ -12,7 +13,7 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from kundli_engine.ephemeris import generate_kundli
@@ -22,8 +23,10 @@ from kundli_engine.panchang_verifier import verify_kundli_with_provider
 from kundli_engine.temporal_search import TimeframeSearchResponse, search_compatible_timeframes
 
 from .database import get_db, init_db
-from .db_models import UserProfile
+from .db_models import DirectMessage, UserProfile
 from .schemas import (
+    ChatMessageResponse,
+    ChatSendRequest,
     FindMatchesResponse,
     GenerateKundliRequest,
     GenerateKundliResponse,
@@ -31,6 +34,7 @@ from .schemas import (
     KundliCompareResponse,
     MatchedPartnerResult,
     PartnerFilterCriteria,
+    PersonalMatchRequest,
     TimeframeSearchRequest,
     UserDetailResponse,
     UserRegisterRequest,
@@ -249,6 +253,7 @@ async def api_register_user(
         panchang_verified=verified,
         verification_provider=ver_provider,
         verification_note=ver_note,
+        pin_hash=hashlib.sha256(f"{req.email.lower()}:{req.pin}".encode()).hexdigest(),
     )
     db.add(row)
     db.commit()
@@ -330,6 +335,31 @@ def _apply_ci_in_filter(query, column, values: Optional[List[str]]):
         if lowered:
             query = query.filter(func.lower(column).in_(lowered))
     return query
+
+
+def _authenticate_user(db: Session, email: str, pin: str) -> UserProfile:
+    user = db.query(UserProfile).filter(func.lower(UserProfile.email) == email.strip().lower()).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or PIN")
+    expected = hashlib.sha256(f"{user.email.lower()}:{pin}".encode()).hexdigest()
+    if user.pin_hash and user.pin_hash != expected:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or PIN")
+    return user
+
+
+@app.post("/matches/find/me", response_model=FindMatchesResponse)
+def api_find_my_matches(req: PersonalMatchRequest, db: Session = Depends(get_db)) -> FindMatchesResponse:
+    user = _authenticate_user(db, req.email, req.pin)
+    filters = PartnerFilterCriteria(
+        min_guna_score=req.min_guna_score,
+        manglik_mode=req.manglik_mode,
+        allow_dosha_cancellations=req.allow_dosha_cancellations,
+        limit=req.limit,
+    )
+    res = api_find_matches(user.id, filters, db)
+    for m in res.matches:
+        m.partner.email = "private"
+    return res
 
 
 @app.post("/matches/find/{user_id}", response_model=FindMatchesResponse)
@@ -431,3 +461,61 @@ def api_find_matches(
         total_matches_returned=len(limited),
         matches=limited,
     )
+
+
+@app.post("/chat/send", response_model=ChatMessageResponse, status_code=status.HTTP_201_CREATED)
+def api_send_chat(req: ChatSendRequest, db: Session = Depends(get_db)) -> ChatMessageResponse:
+    sender = _authenticate_user(db, req.email, req.pin)
+    if sender.id == req.receiver_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot message yourself")
+    receiver = db.query(UserProfile).filter(UserProfile.id == req.receiver_id).first()
+    if not receiver:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipient not found")
+    msg = DirectMessage(sender_id=sender.id, receiver_id=receiver.id, body=req.body.strip())
+    db.add(msg)
+    db.commit()
+    db.refresh(msg)
+    return ChatMessageResponse(
+        id=msg.id,
+        sender_id=msg.sender_id,
+        sender_name=sender.full_name,
+        receiver_id=msg.receiver_id,
+        body=msg.body,
+        created_at=msg.created_at,
+    )
+
+
+@app.get("/chat/thread/{partner_id}", response_model=List[ChatMessageResponse])
+def api_get_chat_thread(
+    partner_id: int,
+    email: str,
+    pin: str,
+    db: Session = Depends(get_db),
+) -> List[ChatMessageResponse]:
+    me = _authenticate_user(db, email, pin)
+    partner = db.query(UserProfile).filter(UserProfile.id == partner_id).first()
+    if not partner:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Partner not found")
+    rows = (
+        db.query(DirectMessage)
+        .filter(
+            or_(
+                (DirectMessage.sender_id == me.id) & (DirectMessage.receiver_id == partner.id),
+                (DirectMessage.sender_id == partner.id) & (DirectMessage.receiver_id == me.id),
+            )
+        )
+        .order_by(DirectMessage.created_at.asc(), DirectMessage.id.asc())
+        .all()
+    )
+    name_map = {me.id: me.full_name, partner.id: partner.full_name}
+    return [
+        ChatMessageResponse(
+            id=r.id,
+            sender_id=r.sender_id,
+            sender_name=name_map.get(r.sender_id, "User"),
+            receiver_id=r.receiver_id,
+            body=r.body,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
