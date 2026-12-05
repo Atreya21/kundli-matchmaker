@@ -265,9 +265,13 @@ async def api_register_user(
 def api_list_users(
     skip: int = 0,
     limit: int = 50,
+    name: Optional[str] = None,
     db: Session = Depends(get_db),
 ) -> List[UserSummary]:
-    rows = db.query(UserProfile).offset(skip).limit(limit).all()
+    q = db.query(UserProfile)
+    if name and name.strip():
+        q = q.filter(UserProfile.full_name.ilike(f"%{name.strip()}%"))
+    rows = q.offset(skip).limit(limit).all()
     return [_to_user_summary(r) for r in rows]
 
 

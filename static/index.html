@@ -187,6 +187,8 @@
       <div class="card">
         <h2>Reverse Timeframe Discovery (Sweep Partner Birth Windows)</h2>
         <div class="grid">
+          <div><label>Your Full Name (to save &amp; match)</label><input id="tf-name" type="text" placeholder="Optional — e.g. Atreya Ghoshal" /></div>
+          <div><label>Your Email (for saving profile)</label><input id="tf-email" type="email" placeholder="Optional — name@example.com" /></div>
           <div><label>Your Birth Date &amp; Time</label><input id="tf-dt" type="datetime-local" value="1999-05-15T10:30" /></div>
           <div><label>Your Gender</label><select id="tf-gender"><option value="male">Male (seek Female)</option><option value="female">Female (seek Male)</option></select></div>
           <div>
@@ -207,7 +209,8 @@
           <div class="grid" id="loc-tf"></div>
         </div>
         <div class="actions">
-          <button class="primary" onclick="runTimeframeSearch()">Discover Compatible Birth Windows</button>
+          <button class="primary" onclick="runTimeframeSearch(false)">Discover Compatible Birth Windows</button>
+          <button class="secondary" onclick="runTimeframeSearch(true)">Discover + Register Profile &amp; Find User Matches</button>
           <span id="tf-status" class="status"></span>
         </div>
       </div>
@@ -271,7 +274,8 @@
         <div class="sub-box"><div class="grid" id="loc-reg"></div></div>
         <div class="actions">
           <button class="primary" onclick="registerAndFindMatches()">Register &amp; Find Compatible Matches</button>
-          <button class="secondary" onclick="loadRegisteredUsers()">Refresh Registered Users</button>
+          <input id="reg-search-name" type="text" placeholder="Search saved user by name..." style="max-width:230px;" />
+          <button class="secondary" onclick="loadRegisteredUsers()">Search / Refresh Users</button>
           <span id="reg-status" class="status"></span>
         </div>
       </div>
@@ -460,13 +464,20 @@
       return res.json();
     }
 
-    async function runTimeframeSearch() {
+    async function runTimeframeSearch(alsoRegister = false) {
       const st = document.getElementById('tf-status');
-      st.textContent = 'Sweeping Swiss Ephemeris...';
+      const fullName = document.getElementById('tf-name').value.trim();
+      const email = document.getElementById('tf-email').value.trim();
+      if (alsoRegister && (!fullName || !email)) {
+        st.textContent = 'Enter your Full Name and Email above to register & match with platform users.';
+        return;
+      }
+      st.textContent = alsoRegister ? 'Sweeping Swiss Ephemeris & saving your profile...' : 'Sweeping Swiss Ephemeris...';
       try {
         const mode = document.getElementById('tf-mode').value;
+        const birthObj = readLocation('tf', document.getElementById('tf-dt').value);
         const payload = {
-          birth: readLocation('tf', document.getElementById('tf-dt').value),
+          birth: birthObj,
           user_gender: document.getElementById('tf-gender').value,
           min_age: parseInt(document.getElementById('tf-min-age').value, 10),
           max_age: parseInt(document.getElementById('tf-max-age').value, 10),
@@ -484,6 +495,35 @@
         window._tfActiveScoreIdx = 0;
         window._tfPage = 1;
         renderTimeframeResults();
+
+        if (alsoRegister) {
+          const reg = await postJSON('/users/register', {
+            full_name: fullName,
+            email: email,
+            gender: document.getElementById('tf-gender').value,
+            birth: birthObj,
+            city: document.getElementById('tf-city').value,
+            state: document.getElementById('tf-state').value,
+            country: document.getElementById('tf-country').value
+          });
+          const m = await postJSON(`/matches/find/${reg.id}`, {
+            min_guna_score: parseFloat(document.getElementById('tf-min-guna').value || '18'),
+            manglik_mode: 'cancelled_ok',
+            allow_dosha_cancellations: true
+          });
+          const mRows = m.matches.map(x => `
+            <tr>
+              <td><strong>${x.partner.full_name}</strong><br/><span class="lagna-slot">${x.partner.city || x.partner.place_name || ''} (${x.partner.age_years} yrs)</span></td>
+              <td>${x.partner.moon_rashi_name}<br/><span class="lagna-slot">${x.partner.moon_nakshatra_name}</span></td>
+              <td><strong>${x.ashtakoota.effective_total.toFixed(1)} / 36</strong></td>
+              <td>${x.ashtakoota.overall_verdict}</td>
+            </tr>`).join('') || '<tr><td colspan="4" class="status">Profile saved! No opposite-gender registered users matched yet — future users will see your profile automatically.</td></tr>';
+          document.getElementById('tf-output').insertAdjacentHTML('afterbegin', `
+            <div class="card">
+              <h2>Saved Profile: ${reg.full_name} &mdash; Compatible Registered Users (${m.matches.length})</h2>
+              <table><thead><tr><th>Partner</th><th>Moon &amp; Nakshatra</th><th>Guna Score</th><th>Verdict</th></tr></thead><tbody>${mRows}</tbody></table>
+            </div>`);
+        }
       } catch (e) { st.textContent = 'Error: ' + e.message; }
     }
 
@@ -652,9 +692,14 @@
     }
 
     async function loadRegisteredUsers() {
-      const res = await fetch('/users');
+      const q = (document.getElementById('reg-search-name') && document.getElementById('reg-search-name').value.trim()) || '';
+      const url = q ? `/users?name=${encodeURIComponent(q)}` : '/users';
+      const res = await fetch(url);
       const users = await res.json();
-      if (!users.length) return;
+      if (!users.length) {
+        document.getElementById('reg-output').innerHTML = `<div class="card"><p class="status">${q ? 'No registered user matched "' + q + '".' : 'No registered users in the database yet.'}</p></div>`;
+        return;
+      }
       const uRows = users.map(u => `
         <tr>
           <td><strong>${u.full_name}</strong> (${u.gender}, ${u.age_years}y)</td>
