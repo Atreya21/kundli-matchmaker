@@ -1,0 +1,9 @@
+[project]
+name = "kundli-matchmaker"
+version = "1.0.0"
+description = "Vedic Kundli generation, reverse timeframe compatibility search, and partner matching backend"
+requires-python = ">=3.9"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

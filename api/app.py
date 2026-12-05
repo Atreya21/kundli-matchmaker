@@ -1,0 +1,416 @@
+"""FastAPI application exposing Kundli generation, timeframe search, and filtered matchmaking."""
+
+from __future__ import annotations
+
+import os
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.responses import FileResponse
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from kundli_engine.analytics import compute_exact_pada_distribution
+from kundli_engine.ephemeris import generate_kundli
+from kundli_engine.matcher import match_kundlis
+from kundli_engine.models import KundliChart
+from kundli_engine.panchang_verifier import verify_kundli_with_provider
+from kundli_engine.temporal_search import TimeframeSearchResponse, search_compatible_timeframes
+
+from .database import get_db, init_db
+from .db_models import UserProfile
+from .schemas import (
+    FindMatchesResponse,
+    GenerateKundliRequest,
+    GenerateKundliResponse,
+    KundliCompareRequest,
+    KundliCompareResponse,
+    MatchedPartnerResult,
+    PartnerFilterCriteria,
+    TimeframeSearchRequest,
+    UserDetailResponse,
+    UserRegisterRequest,
+    UserSummary,
+    VerifyPanchangRequest,
+)
+
+try:
+    load_dotenv()
+    load_dotenv(dotenv_path=os.path.expanduser("~/.env"))
+except (PermissionError, OSError):
+    pass
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(
+    title="Kundli Matchmaker API",
+    description=(
+        "Vedic Kundli generation, Panchang verification, Reverse Timeframe Compatibility Search, "
+        "and preference-filtered matrimonial/dating matchmaking."
+    ),
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+
+def _compute_age_years(birth_utc_iso: str, ref_utc: Optional[datetime] = None) -> int:
+    now = ref_utc or datetime.now(timezone.utc)
+    dob = datetime.fromisoformat(birth_utc_iso)
+    if dob.tzinfo is None:
+        dob = dob.replace(tzinfo=timezone.utc)
+    years = now.year - dob.year - ((now.month, now.day) < (dob.month, dob.day))
+    return max(0, years)
+
+
+def _to_user_summary(row: UserProfile) -> UserSummary:
+    return UserSummary(
+        id=row.id,
+        full_name=row.full_name,
+        email=row.email,
+        gender=row.gender,
+        age_years=_compute_age_years(row.birth_utc_iso),
+        birth_datetime_local=row.birth_datetime_local,
+        place_name=row.place_name,
+        city=row.city,
+        state=row.state,
+        country=row.country,
+        height_cm=row.height_cm,
+        religion=row.religion,
+        community=row.community,
+        mother_tongue=row.mother_tongue,
+        education=row.education,
+        profession=row.profession,
+        annual_income_lpa=row.annual_income_lpa,
+        diet=row.diet,
+        marital_status=row.marital_status,
+        bio=row.bio,
+        moon_rashi_name=row.moon_rashi_name,
+        moon_nakshatra_name=row.moon_nakshatra_name,
+        moon_pada=row.moon_pada,
+        lagna_rashi_name=row.lagna_rashi_name,
+        nadi=row.nadi,
+        gana=row.gana,
+        effective_manglik=row.effective_manglik,
+        manglik_severity=row.manglik_severity,
+        panchang_verified=row.panchang_verified,
+        verification_provider=row.verification_provider,
+        created_at=row.created_at,
+    )
+
+
+@app.get("/health")
+def health(db: Session = Depends(get_db)) -> dict:
+    user_count = db.query(func.count(UserProfile.id)).scalar() or 0
+    return {"status": "ok", "registered_users": user_count}
+
+
+@app.post("/kundli/generate", response_model=GenerateKundliResponse)
+async def api_generate_kundli(req: GenerateKundliRequest) -> GenerateKundliResponse:
+    chart = generate_kundli(req.birth)
+    verification = None
+    if req.verify_with_provider:
+        verification = await verify_kundli_with_provider(
+            req.birth, provider=req.verify_with_provider, local_chart=chart
+        )
+    return GenerateKundliResponse(kundli=chart, verification=verification)
+
+
+@app.post("/panchang/verify")
+async def api_verify_panchang(req: VerifyPanchangRequest):
+    chart = generate_kundli(req.birth)
+    return await verify_kundli_with_provider(
+        req.birth, provider=req.provider, local_chart=chart
+    )
+
+
+@app.post("/timeframe/search", response_model=TimeframeSearchResponse)
+def api_timeframe_search(req: TimeframeSearchRequest) -> TimeframeSearchResponse:
+    if req.min_age > req.max_age:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="min_age must be <= max_age",
+        )
+    return search_compatible_timeframes(
+        user_birth=req.birth,
+        user_gender=req.user_gender,
+        partner_gender=req.partner_gender,
+        min_age=req.min_age,
+        max_age=req.max_age,
+        min_guna_score=req.min_guna_score,
+        allow_dosha_cancellations=req.allow_dosha_cancellations,
+        require_manglik_match=req.require_manglik_match,
+        include_intraday_lagna_windows=req.include_intraday_lagna_windows,
+        max_windows=req.max_windows,
+        reference_date=req.reference_date,
+    )
+
+
+@app.post("/users/register", response_model=UserDetailResponse, status_code=status.HTTP_201_CREATED)
+async def api_register_user(
+    req: UserRegisterRequest,
+    db: Session = Depends(get_db),
+) -> UserDetailResponse:
+    existing = db.query(UserProfile).filter(UserProfile.email == req.email.lower()).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"User with email '{req.email}' is already registered.",
+        )
+
+    chart = generate_kundli(req.birth)
+    verification = None
+    verified = False
+    ver_provider = None
+    ver_note = None
+    if req.verify_with_provider:
+        verification = await verify_kundli_with_provider(
+            req.birth, provider=req.verify_with_provider, local_chart=chart
+        )
+        verified = verification.status == "verified"
+        ver_provider = verification.provider
+        ver_note = verification.message
+
+    row = UserProfile(
+        full_name=req.full_name,
+        email=req.email.lower(),
+        gender=req.gender.lower(),
+        birth_datetime_local=req.birth.birth_datetime_local.isoformat(),
+        birth_utc_iso=chart.birth_utc.isoformat(),
+        timezone_name=req.birth.timezone_name,
+        latitude=req.birth.latitude,
+        longitude=req.birth.longitude,
+        place_name=req.birth.place_name,
+        ayanamsha=req.birth.ayanamsha,
+        node_mode=req.birth.node_mode,
+        height_cm=req.height_cm,
+        city=req.city,
+        state=req.state,
+        country=req.country,
+        religion=req.religion,
+        community=req.community,
+        mother_tongue=req.mother_tongue,
+        education=req.education,
+        profession=req.profession,
+        annual_income_lpa=req.annual_income_lpa,
+        diet=req.diet,
+        marital_status=req.marital_status,
+        smoking=req.smoking,
+        drinking=req.drinking,
+        bio=req.bio,
+        moon_longitude=chart.planets["Moon"].longitude,
+        moon_rashi_idx=chart.moon_rashi_idx,
+        moon_rashi_name=chart.moon_rashi_name,
+        moon_nakshatra_idx=chart.moon_nakshatra_idx,
+        moon_nakshatra_name=chart.moon_nakshatra_name,
+        moon_pada=chart.moon_pada,
+        lagna_rashi_idx=chart.lagna.rashi_idx,
+        lagna_rashi_name=chart.lagna.rashi_name,
+        nadi=chart.nadi,
+        gana=chart.gana,
+        yoni=chart.yoni,
+        varna=chart.varna,
+        vashya=chart.vashya,
+        effective_manglik=chart.manglik.effective_manglik,
+        manglik_severity=chart.manglik.severity,
+        kundli_json=chart.model_dump_json(),
+        panchang_verified=verified,
+        verification_provider=ver_provider,
+        verification_note=ver_note,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+
+    return UserDetailResponse(
+        profile=_to_user_summary(row),
+        kundli=chart,
+        verification=verification,
+    )
+
+
+@app.get("/users", response_model=List[UserSummary])
+def api_list_users(
+    skip: int = 0,
+    limit: int = 50,
+    db: Session = Depends(get_db),
+) -> List[UserSummary]:
+    rows = db.query(UserProfile).offset(skip).limit(limit).all()
+    return [_to_user_summary(r) for r in rows]
+
+
+@app.get("/users/{user_id}", response_model=UserDetailResponse)
+def api_get_user(user_id: int, db: Session = Depends(get_db)) -> UserDetailResponse:
+    row = db.query(UserProfile).filter(UserProfile.id == user_id).first()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    chart = KundliChart.model_validate_json(row.kundli_json)
+    return UserDetailResponse(profile=_to_user_summary(row), kundli=chart)
+
+
+@app.post("/matches/kundli-compare", response_model=KundliCompareResponse)
+def api_compare_kundlis(
+    req: KundliCompareRequest,
+    db: Session = Depends(get_db),
+) -> KundliCompareResponse:
+    gender_a = req.gender_a
+    gender_b = req.gender_b
+
+    if req.user_id_a is not None:
+        row_a = db.query(UserProfile).filter(UserProfile.id == req.user_id_a).first()
+        if not row_a:
+            raise HTTPException(status_code=404, detail=f"User {req.user_id_a} not found")
+        chart_a = KundliChart.model_validate_json(row_a.kundli_json)
+        gender_a = gender_a or row_a.gender
+    elif req.birth_a is not None:
+        chart_a = generate_kundli(req.birth_a)
+    else:
+        raise HTTPException(status_code=422, detail="Provide user_id_a or birth_a")
+
+    if req.user_id_b is not None:
+        row_b = db.query(UserProfile).filter(UserProfile.id == req.user_id_b).first()
+        if not row_b:
+            raise HTTPException(status_code=404, detail=f"User {req.user_id_b} not found")
+        chart_b = KundliChart.model_validate_json(row_b.kundli_json)
+        gender_b = gender_b or row_b.gender
+    elif req.birth_b is not None:
+        chart_b = generate_kundli(req.birth_b)
+    else:
+        raise HTTPException(status_code=422, detail="Provide user_id_b or birth_b")
+
+    res = match_kundlis(
+        chart_a,
+        chart_b,
+        gender_a=gender_a,
+        gender_b=gender_b,
+        allow_dosha_cancellations=req.allow_dosha_cancellations,
+    )
+    return KundliCompareResponse(chart_a=chart_a, chart_b=chart_b, ashtakoota=res)
+
+
+def _apply_ci_in_filter(query, column, values: Optional[List[str]]):
+    if values:
+        lowered = [v.strip().lower() for v in values if v.strip()]
+        if lowered:
+            query = query.filter(func.lower(column).in_(lowered))
+    return query
+
+
+@app.post("/matches/find/{user_id}", response_model=FindMatchesResponse)
+def api_find_matches(
+    user_id: int,
+    filters: PartnerFilterCriteria,
+    db: Session = Depends(get_db),
+) -> FindMatchesResponse:
+    seeker_row = db.query(UserProfile).filter(UserProfile.id == user_id).first()
+    if not seeker_row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Seeker user not found")
+
+    seeker_chart = KundliChart.model_validate_json(seeker_row.kundli_json)
+
+    # SQL-level filtering on demographics and preferences
+    q = db.query(UserProfile).filter(UserProfile.id != user_id)
+
+    target_gender = filters.partner_gender
+    if not target_gender:
+        if seeker_row.gender == "male":
+            target_gender = "female"
+        elif seeker_row.gender == "female":
+            target_gender = "male"
+    if target_gender:
+        q = q.filter(UserProfile.gender == target_gender.lower())
+
+    q = _apply_ci_in_filter(q, UserProfile.city, filters.cities)
+    q = _apply_ci_in_filter(q, UserProfile.state, filters.states)
+    q = _apply_ci_in_filter(q, UserProfile.country, filters.countries)
+    q = _apply_ci_in_filter(q, UserProfile.religion, filters.religions)
+    q = _apply_ci_in_filter(q, UserProfile.community, filters.communities)
+    q = _apply_ci_in_filter(q, UserProfile.mother_tongue, filters.mother_tongues)
+    q = _apply_ci_in_filter(q, UserProfile.education, filters.educations)
+    q = _apply_ci_in_filter(q, UserProfile.profession, filters.professions)
+    q = _apply_ci_in_filter(q, UserProfile.diet, filters.diets)
+    q = _apply_ci_in_filter(q, UserProfile.marital_status, filters.marital_statuses)
+
+    if filters.min_height_cm is not None:
+        q = q.filter(UserProfile.height_cm >= filters.min_height_cm)
+    if filters.max_height_cm is not None:
+        q = q.filter(UserProfile.height_cm <= filters.max_height_cm)
+    if filters.min_income_lpa is not None:
+        q = q.filter(UserProfile.annual_income_lpa >= filters.min_income_lpa)
+    if filters.only_panchang_verified:
+        q = q.filter(UserProfile.panchang_verified.is_(True))
+
+    candidates = q.all()
+    evaluated = 0
+    matched: List[MatchedPartnerResult] = []
+    now_utc = datetime.now(timezone.utc)
+
+    for cand in candidates:
+        cand_age = _compute_age_years(cand.birth_utc_iso, ref_utc=now_utc)
+        if filters.min_age is not None and cand_age < filters.min_age:
+            continue
+        if filters.max_age is not None and cand_age > filters.max_age:
+            continue
+
+        evaluated += 1
+        cand_chart = KundliChart.model_validate_json(cand.kundli_json)
+        res = match_kundlis(
+            seeker_chart,
+            cand_chart,
+            gender_a=seeker_row.gender,
+            gender_b=cand.gender,
+            allow_dosha_cancellations=filters.allow_dosha_cancellations,
+        )
+
+        if res.effective_total < filters.min_guna_score:
+            continue
+
+        if filters.manglik_mode == "strict":
+            if seeker_chart.manglik.is_manglik_lagna != cand_chart.manglik.is_manglik_lagna:
+                continue
+        elif filters.manglik_mode == "cancelled_ok":
+            if not res.manglik_compatible:
+                continue
+
+        # Rank score prioritizes Guna total + Manglik compatibility + uncancelled Nadi
+        nadi_bonus = 5.0 if (not res.nadi_dosha or res.nadi_dosha_cancelled) else 0.0
+        manglik_bonus = 5.0 if res.manglik_compatible else 0.0
+        rank_score = round(res.effective_total + nadi_bonus + manglik_bonus, 2)
+
+        matched.append(
+            MatchedPartnerResult(
+                partner=_to_user_summary(cand),
+                ashtakoota=res,
+                matches_optimal_nakshatra=(res.effective_total >= 24.0 and res.manglik_compatible),
+                rank_score=rank_score,
+            )
+        )
+
+    matched.sort(key=lambda m: (m.rank_score, m.ashtakoota.effective_total), reverse=True)
+    limited = matched[: filters.limit]
+
+    return FindMatchesResponse(
+        seeker=_to_user_summary(seeker_row),
+        total_candidates_evaluated=evaluated,
+        total_matches_returned=len(limited),
+        matches=limited,
+    )
+
+
+@app.get("/", include_in_schema=False)
+def serve_frontend():
+    index_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "index.html")
+    return FileResponse(index_path)
+
+
+@app.get("/analytics/ashtakoota-distribution")
+def get_ashtakoota_distribution(allow_dosha_cancellations: bool = True):
+    return compute_exact_pada_distribution(allow_dosha_cancellations=allow_dosha_cancellations)
+
