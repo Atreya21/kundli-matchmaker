@@ -33,6 +33,8 @@ def init_db() -> None:
                 conn.execute(text("ALTER TABLE user_profiles ADD COLUMN pin_hash VARCHAR(128)"))
             if "photos_json" not in cols:
                 conn.execute(text("ALTER TABLE user_profiles ADD COLUMN photos_json TEXT"))
+            if "reset_otp_hash" not in cols:
+                conn.execute(text("ALTER TABLE user_profiles ADD COLUMN reset_otp_hash VARCHAR(128)"))
 
 
 def get_db() -> Generator[Session, None, None]:

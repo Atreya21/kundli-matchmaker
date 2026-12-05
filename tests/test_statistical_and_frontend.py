@@ -160,5 +160,31 @@ def test_private_personal_matches_and_chat(tmp_path, monkeypatch):
             assert thread.status_code == 200
             assert len(thread.json()) == 1
             assert thread.json()[0]["sender_name"] == "Aarav Roy"
+
+            # Demographic filters
+            r1_miss = client.post("/matches/find/me", json={
+                "email": "aarav@example.com", "pin": "2222", "min_guna_score": 0, "manglik_mode": "ignore",
+                "cities": ["Mumbai"]
+            })
+            assert r1_miss.status_code == 200 and len(r1_miss.json()["matches"]) == 0
+
+            # OTP PIN reset
+            otp_resp = client.post("/auth/request-reset", json={"email": "aarav@example.com"})
+            assert otp_resp.status_code == 200
+            otp = otp_resp.json()["dev_otp"]
+            rst = client.post("/auth/reset-pin", json={"email": "aarav@example.com", "otp": otp, "new_pin": "3333"})
+            assert rst.status_code == 200
+            assert client.post("/matches/find/me", json={"email": "aarav@example.com", "pin": "3333", "min_guna_score": 0, "manglik_mode": "ignore"}).status_code == 200
+
+            # Block removes match and locks chat
+            blk = client.post("/matches/block", json={"email": "aarav@example.com", "pin": "3333", "target_user_id": riya_id})
+            assert blk.status_code == 200
+            assert len(client.post("/matches/find/me", json={"email": "aarav@example.com", "pin": "3333", "min_guna_score": 0, "manglik_mode": "ignore"}).json()["matches"]) == 0
+            assert client.post("/chat/send", json={"email": "aarav@example.com", "pin": "3333", "receiver_id": riya_id, "body": "Blocked?"}).status_code == 403
+
+            # Delete account
+            d = client.post("/users/delete/me", json={"email": "aarav@example.com", "pin": "3333"})
+            assert d.status_code == 200
+            assert client.post("/matches/find/me", json={"email": "aarav@example.com", "pin": "3333"}).status_code == 401
     finally:
         app.dependency_overrides.clear()

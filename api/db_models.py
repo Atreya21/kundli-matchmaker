@@ -72,6 +72,7 @@ class UserProfile(Base):
     # Personal access PIN hash (protects personal matches and chat)
     pin_hash = Column(String(128), nullable=True)
     photos_json = Column(Text, nullable=True)
+    reset_otp_hash = Column(String(128), nullable=True)
 
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
@@ -84,6 +85,17 @@ class MatchInterest(Base):
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     from_user_id = Column(Integer, nullable=False, index=True)
     to_user_id = Column(Integer, nullable=False, index=True)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class BlockedUser(Base):
+    """User safety block/unmatch relationship."""
+
+    __tablename__ = "blocked_users"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    blocker_id = Column(Integer, nullable=False, index=True)
+    blocked_id = Column(Integer, nullable=False, index=True)
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
 

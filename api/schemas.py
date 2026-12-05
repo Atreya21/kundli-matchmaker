@@ -183,10 +183,36 @@ class InterestResponse(BaseModel):
 class PersonalMatchRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=255)
     pin: str = Field(..., min_length=4, max_length=16)
+    min_age: Optional[int] = Field(default=None, ge=18, le=80)
+    max_age: Optional[int] = Field(default=None, ge=18, le=80)
+    cities: Optional[List[str]] = None
+    diets: Optional[List[str]] = None
+    education_contains: Optional[str] = None
     min_guna_score: float = Field(default=18.0, ge=0.0, le=36.0)
     manglik_mode: Literal["strict", "cancelled_ok", "ignore"] = "cancelled_ok"
     allow_dosha_cancellations: bool = True
     limit: int = Field(default=25, ge=1, le=200)
+
+
+class BlockUserRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    pin: str = Field(..., min_length=4, max_length=16)
+    target_user_id: int
+
+
+class DeleteAccountRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    pin: str = Field(..., min_length=4, max_length=16)
+
+
+class PinResetRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+
+
+class PinResetConfirmRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    otp: str = Field(..., min_length=6, max_length=6)
+    new_pin: str = Field(..., min_length=4, max_length=16)
 
 
 class ChatSendRequest(BaseModel):

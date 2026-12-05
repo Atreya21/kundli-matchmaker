@@ -270,10 +270,29 @@
           <div><label>Personal PIN</label><input id="login-pin" type="password" placeholder="4+ characters" /></div>
           <div><label>Min Guna (/36)</label><input id="login-min-guna" type="number" value="18" /></div>
           <div><label>Manglik Filter</label><select id="login-manglik"><option value="cancelled_ok">Allow Mutual Cancellation</option><option value="strict">Strict</option><option value="ignore">Ignore</option></select></div>
+          <div><label>Filter City (optional)</label><input id="login-city" type="text" placeholder="e.g. Kolkata" /></div>
+          <div><label>Min Age (optional)</label><input id="login-min-age" type="number" placeholder="22" /></div>
+          <div><label>Max Age (optional)</label><input id="login-max-age" type="number" placeholder="30" /></div>
+          <div><label>Diet Filter (optional)</label><select id="login-diet"><option value="">Any Diet</option><option value="Vegetarian">Vegetarian</option><option value="Eggetarian">Eggetarian</option><option value="Non-Vegetarian">Non-Vegetarian</option><option value="Vegan">Vegan</option><option value="Jain">Jain</option></select></div>
+          <div><label>Education Contains (optional)</label><input id="login-edu" type="text" placeholder="e.g. M.Sc / B.Tech" /></div>
         </div>
         <div class="actions">
           <button class="primary" onclick="findMyPersonalMatches()">Find My Matches</button>
+          <button class="secondary" onclick="toggleResetBox()">Forgot PIN (OTP Reset)</button>
+          <button class="secondary" style="color:var(--rose);" onclick="deleteMyAccount()">Delete My Account</button>
           <span id="login-status" class="status"></span>
+        </div>
+        <div id="reset-pin-box" class="sub-box" style="display:none;">
+          <div class="grid">
+            <div><label>Registered Email</label><input id="rst-email" type="email" placeholder="you@example.com" /></div>
+            <div><label>6-Digit OTP</label><input id="rst-otp" type="text" placeholder="Click Request OTP first" /></div>
+            <div><label>New PIN (4+ chars)</label><input id="rst-new-pin" type="password" placeholder="New PIN" /></div>
+          </div>
+          <div class="actions">
+            <button class="secondary" onclick="requestPinOtp()">1. Request OTP</button>
+            <button class="primary" onclick="confirmPinReset()">2. Reset PIN</button>
+            <span id="rst-status" class="status"></span>
+          </div>
         </div>
       </div>
 
@@ -285,6 +304,8 @@
           <div><label>Personal PIN (4+ chars)</label><input id="reg-pin" type="password" placeholder="e.g. 4821" /></div>
           <div><label>Gender</label><select id="reg-gender"><option value="male">Male</option><option value="female">Female</option></select></div>
           <div><label>Birth Date &amp; Time</label><input id="reg-dt" type="datetime-local" value="1998-06-12T08:15" /></div>
+          <div><label>Diet</label><select id="reg-diet"><option value="">Prefer not to say</option><option value="Vegetarian">Vegetarian</option><option value="Eggetarian">Eggetarian</option><option value="Non-Vegetarian">Non-Vegetarian</option><option value="Vegan">Vegan</option><option value="Jain">Jain</option></select></div>
+          <div><label>Education</label><input id="reg-edu" type="text" placeholder="e.g. M.Sc. Statistics" /></div>
           <div><label>Preferred Min Guna (/36)</label><input id="reg-min-guna" type="number" value="18" /></div>
           <div><label>Manglik Filter</label><select id="reg-manglik"><option value="cancelled_ok">Allow Mutual Cancellation</option><option value="strict">Strict</option><option value="ignore">Ignore</option></select></div>
           <div><label>Profile Photos (up to 3)</label><input id="reg-photos" type="file" accept="image/*" multiple /></div>
@@ -688,6 +709,66 @@
       } catch (e) { st.textContent = 'Error: ' + e.message; }
     }
 
+    function toggleResetBox() {
+      const box = document.getElementById('reset-pin-box');
+      box.style.display = box.style.display === 'none' ? 'block' : 'none';
+    }
+
+    async function requestPinOtp() {
+      const email = document.getElementById('rst-email').value.trim();
+      const st = document.getElementById('rst-status');
+      if (!email) { st.textContent = 'Enter email.'; return; }
+      const r = await postJSON('/auth/request-reset', { email });
+      st.textContent = r.dev_otp ? `${r.message} (OTP: ${r.dev_otp})` : r.message;
+    }
+
+    async function confirmPinReset() {
+      const email = document.getElementById('rst-email').value.trim();
+      const otp = document.getElementById('rst-otp').value.trim();
+      const new_pin = document.getElementById('rst-new-pin').value.trim();
+      const st = document.getElementById('rst-status');
+      try {
+        const r = await postJSON('/auth/reset-pin', { email, otp, new_pin });
+        st.textContent = r.message;
+      } catch (e) { st.textContent = 'Reset failed: ' + e.message; }
+    }
+
+    async function deleteMyAccount() {
+      const email = document.getElementById('login-email').value.trim() || (window._auth && window._auth.email);
+      const pin = document.getElementById('login-pin').value.trim() || (window._auth && window._auth.pin);
+      const st = document.getElementById('login-status');
+      if (!email || !pin) { st.textContent = 'Enter Email and PIN to delete account.'; return; }
+      if (!confirm(`Permanently delete profile and chat history for ${email}?`)) return;
+      try {
+        await postJSON('/users/delete/me', { email, pin });
+        window._auth = null; window._chatPartner = null;
+        document.getElementById('reg-output').innerHTML = '';
+        st.textContent = 'Account deleted permanently.';
+      } catch (e) { st.textContent = 'Error: ' + e.message; }
+    }
+
+    function buildPersonalMatchPayload(email, pin, prefix) {
+      const payload = {
+        email, pin,
+        min_guna_score: parseFloat(document.getElementById(`${prefix}-min-guna`).value || '18'),
+        manglik_mode: document.getElementById(`${prefix}-manglik`).value,
+        allow_dosha_cancellations: true
+      };
+      if (prefix === 'login') {
+        const city = document.getElementById('login-city').value.trim();
+        const minA = document.getElementById('login-min-age').value;
+        const maxA = document.getElementById('login-max-age').value;
+        const diet = document.getElementById('login-diet').value;
+        const edu = document.getElementById('login-edu').value.trim();
+        if (city) payload.cities = [city];
+        if (minA) payload.min_age = parseInt(minA, 10);
+        if (maxA) payload.max_age = parseInt(maxA, 10);
+        if (diet) payload.diets = [diet];
+        if (edu) payload.education_contains = edu;
+      }
+      return payload;
+    }
+
     async function findMyPersonalMatches() {
       const st = document.getElementById('login-status');
       const email = document.getElementById('login-email').value.trim();
@@ -695,13 +776,7 @@
       if (!email || pin.length < 4) { st.textContent = 'Enter your registered Email and 4+ char PIN.'; return; }
       st.textContent = 'Verifying your profile & finding matches...';
       try {
-        const m = await postJSON('/matches/find/me', {
-          email,
-          pin,
-          min_guna_score: parseFloat(document.getElementById('login-min-guna').value || '18'),
-          manglik_mode: document.getElementById('login-manglik').value,
-          allow_dosha_cancellations: true
-        });
+        const m = await postJSON('/matches/find/me', buildPersonalMatchPayload(email, pin, 'login'));
         window._auth = { email, pin, id: m.seeker.id, name: m.seeker.full_name };
         st.textContent = `Signed in as ${m.seeker.full_name} — ${m.matches.length} personal matches found`;
         renderPersonalMatches(m.seeker.full_name, m.matches);
@@ -748,19 +823,15 @@
           pin: pin,
           photos: photos,
           gender: document.getElementById('reg-gender').value,
+          diet: document.getElementById('reg-diet').value || null,
+          education: document.getElementById('reg-edu').value.trim() || null,
           birth: readLocation('reg', document.getElementById('reg-dt').value),
           city: document.getElementById('reg-city').value,
           state: document.getElementById('reg-state').value,
           country: document.getElementById('reg-country').value
         });
         window._auth = { email, pin, id: reg.profile.id, name: reg.profile.full_name };
-        const m = await postJSON('/matches/find/me', {
-          email,
-          pin,
-          min_guna_score: parseFloat(document.getElementById('reg-min-guna').value || '18'),
-          manglik_mode: document.getElementById('reg-manglik').value,
-          allow_dosha_cancellations: true
-        });
+        const m = await postJSON('/matches/find/me', buildPersonalMatchPayload(email, pin, 'reg'));
         st.textContent = `Registered ${reg.profile.full_name} — ${m.matches.length} personal matches found`;
         renderPersonalMatches(reg.profile.full_name, m.matches);
       } catch (e) { st.textContent = 'Error: ' + e.message; }
@@ -784,6 +855,18 @@
       renderPersonalMatches(window._auth.name, m.matches);
     }
 
+    async function blockPartner(targetId, targetName) {
+      if (!window._auth) return;
+      if (!confirm(`Block and unmatch ${targetName}?`)) return;
+      await postJSON('/matches/block', { email: window._auth.email, pin: window._auth.pin, target_user_id: targetId });
+      const m = await postJSON('/matches/find/me', {
+        email: window._auth.email, pin: window._auth.pin,
+        min_guna_score: parseFloat(document.getElementById('login-min-guna').value || document.getElementById('reg-min-guna').value || '18'),
+        manglik_mode: 'cancelled_ok', allow_dosha_cancellations: true
+      });
+      renderPersonalMatches(window._auth.name, m.matches);
+    }
+
     function renderPersonalMatches(label, matches) {
       const mRows = matches.map(x => {
         const thumbs = (x.photos || []).map(src => `<img src="${src}" alt="Photo" style="width:40px;height:40px;object-fit:cover;border-radius:6px;margin-right:4px;border:1px solid var(--border);" />`).join('');
@@ -797,6 +880,7 @@
         } else {
           actionBtn = `<button class="secondary" onclick="expressInterest(${x.partner.id}, '${x.partner.full_name.replace(/'/g, '')}')">Express Interest</button>`;
         }
+        actionBtn += ` <button class="secondary" style="padding:5px 8px;font-size:0.75rem;color:var(--rose);" onclick="blockPartner(${x.partner.id}, '${x.partner.full_name.replace(/'/g, '')}')">Block</button>`;
         return `
         <tr>
           <td>${thumbs ? `<div style="margin-bottom:4px;">${thumbs}</div>` : ''}<strong>${x.partner.full_name}</strong><br/><span class="lagna-slot">${x.partner.city || x.partner.place_name || ''} (${x.partner.age_years} yrs)</span></td>
@@ -805,7 +889,7 @@
           <td>${x.ashtakoota.overall_verdict}</td>
           <td>${actionBtn}</td>
         </tr>`;
-      }).join('') || '<tr><td colspan="5" class="status">No opposite-gender registered matches met your threshold yet. Check back anytime using your Email + PIN!</td></tr>';
+      }).join('') || '<tr><td colspan="5" class="status">No opposite-gender registered matches met your filters yet.</td></tr>';
       document.getElementById('reg-output').innerHTML = `
         <div class="card">
           <h2>Your Personal Compatible Matches (${label})</h2>
@@ -819,8 +903,12 @@
       document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
       document.querySelector('[data-tab="chat"]').classList.add('active');
       document.getElementById('tab-chat').classList.add('active');
-      document.getElementById('chat-header-status').textContent = `Chatting privately with ${partnerName} (as ${window._auth ? window._auth.name : ''})`;
+      document.getElementById('chat-header-status').textContent = `Chatting privately with ${partnerName} (auto-refreshing every 4s)`;
       refreshChatThread();
+      if (window._chatPoll) clearInterval(window._chatPoll);
+      window._chatPoll = setInterval(() => {
+        if (document.getElementById('tab-chat').classList.contains('active')) refreshChatThread();
+      }, 4000);
     }
 
     async function refreshChatThread() {

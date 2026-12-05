@@ -5,8 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
+import smtplib
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from email.message import EmailMessage
 from typing import List, Optional
 
 from dotenv import load_dotenv
@@ -23,10 +26,12 @@ from kundli_engine.panchang_verifier import verify_kundli_with_provider
 from kundli_engine.temporal_search import TimeframeSearchResponse, search_compatible_timeframes
 
 from .database import get_db, init_db
-from .db_models import DirectMessage, MatchInterest, UserProfile
+from .db_models import BlockedUser, DirectMessage, MatchInterest, UserProfile
 from .schemas import (
+    BlockUserRequest,
     ChatMessageResponse,
     ChatSendRequest,
+    DeleteAccountRequest,
     FindMatchesResponse,
     GenerateKundliRequest,
     GenerateKundliResponse,
@@ -37,6 +42,8 @@ from .schemas import (
     MatchedPartnerResult,
     PartnerFilterCriteria,
     PersonalMatchRequest,
+    PinResetConfirmRequest,
+    PinResetRequest,
     TimeframeSearchRequest,
     UserDetailResponse,
     UserRegisterRequest,
@@ -350,7 +357,21 @@ def _authenticate_user(db: Session, email: str, pin: str) -> UserProfile:
     return user
 
 
+def _blocked_partner_ids(db: Session, user_id: int) -> set:
+    rows = (
+        db.query(BlockedUser)
+        .filter(or_(BlockedUser.blocker_id == user_id, BlockedUser.blocked_id == user_id))
+        .all()
+    )
+    out = set()
+    for r in rows:
+        out.add(r.blocked_id if r.blocker_id == user_id else r.blocker_id)
+    return out
+
+
 def _is_mutual_match(db: Session, user_a_id: int, user_b_id: int) -> bool:
+    if user_b_id in _blocked_partner_ids(db, user_a_id):
+        return False
     a_likes_b = (
         db.query(MatchInterest)
         .filter(MatchInterest.from_user_id == user_a_id, MatchInterest.to_user_id == user_b_id)
@@ -374,6 +395,8 @@ def api_express_interest(req: InterestRequest, db: Session = Depends(get_db)) ->
     target = db.query(UserProfile).filter(UserProfile.id == req.target_user_id).first()
     if not target:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target user not found")
+    if target.id in _blocked_partner_ids(db, me.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is blocked")
 
     existing = (
         db.query(MatchInterest)
@@ -393,16 +416,111 @@ def api_express_interest(req: InterestRequest, db: Session = Depends(get_db)) ->
     return InterestResponse(from_user_id=me.id, to_user_id=target.id, mutual=mutual, message=msg)
 
 
+@app.post("/matches/block")
+def api_block_user(req: BlockUserRequest, db: Session = Depends(get_db)):
+    me = _authenticate_user(db, req.email, req.pin)
+    if me.id == req.target_user_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot block yourself")
+    existing = (
+        db.query(BlockedUser)
+        .filter(BlockedUser.blocker_id == me.id, BlockedUser.blocked_id == req.target_user_id)
+        .first()
+    )
+    if not existing:
+        db.add(BlockedUser(blocker_id=me.id, blocked_id=req.target_user_id))
+    db.query(MatchInterest).filter(
+        or_(
+            (MatchInterest.from_user_id == me.id) & (MatchInterest.to_user_id == req.target_user_id),
+            (MatchInterest.from_user_id == req.target_user_id) & (MatchInterest.to_user_id == me.id),
+        )
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {"status": "blocked", "target_user_id": req.target_user_id}
+
+
+@app.post("/users/delete/me")
+def api_delete_my_account(req: DeleteAccountRequest, db: Session = Depends(get_db)):
+    me = _authenticate_user(db, req.email, req.pin)
+    db.query(DirectMessage).filter(or_(DirectMessage.sender_id == me.id, DirectMessage.receiver_id == me.id)).delete(synchronize_session=False)
+    db.query(MatchInterest).filter(or_(MatchInterest.from_user_id == me.id, MatchInterest.to_user_id == me.id)).delete(synchronize_session=False)
+    db.query(BlockedUser).filter(or_(BlockedUser.blocker_id == me.id, BlockedUser.blocked_id == me.id)).delete(synchronize_session=False)
+    db.delete(me)
+    db.commit()
+    return {"status": "deleted", "email": req.email}
+
+
+@app.post("/auth/request-reset")
+def api_request_pin_reset(req: PinResetRequest, db: Session = Depends(get_db)):
+    user = db.query(UserProfile).filter(func.lower(UserProfile.email) == req.email.strip().lower()).first()
+    if not user:
+        return {"status": "sent_if_exists", "message": "If that email is registered, a 6-digit OTP was generated."}
+    otp = str(secrets.randbelow(900000) + 100000)
+    user.reset_otp_hash = hashlib.sha256(f"{user.email.lower()}:{otp}".encode()).hexdigest()
+    db.commit()
+
+    smtp_host = os.getenv("SMTP_HOST")
+    smtp_user = os.getenv("SMTP_USER")
+    smtp_pass = os.getenv("SMTP_PASS")
+    if smtp_host and smtp_user and smtp_pass:
+        try:
+            msg = EmailMessage()
+            msg["Subject"] = "Kundli Matchmaker — PIN Reset OTP"
+            msg["From"] = smtp_user
+            msg["To"] = user.email
+            msg.set_content(f"Your 6-digit PIN reset OTP is: {otp}")
+            with smtplib.SMTP(smtp_host, int(os.getenv("SMTP_PORT", "587")), timeout=10) as s:
+                s.starttls()
+                s.login(smtp_user, smtp_pass)
+                s.send_message(msg)
+            return {"status": "sent", "message": "6-digit OTP sent to your email."}
+        except Exception:
+            pass
+
+    return {
+        "status": "dev_otp_generated",
+        "message": "SMTP not configured; returning OTP for local/demo reset.",
+        "dev_otp": otp,
+    }
+
+
+@app.post("/auth/reset-pin")
+def api_confirm_pin_reset(req: PinResetConfirmRequest, db: Session = Depends(get_db)):
+    user = db.query(UserProfile).filter(func.lower(UserProfile.email) == req.email.strip().lower()).first()
+    if not user or not user.reset_otp_hash:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OTP")
+    expected_otp = hashlib.sha256(f"{user.email.lower()}:{req.otp.strip()}".encode()).hexdigest()
+    if user.reset_otp_hash != expected_otp:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OTP")
+    user.pin_hash = hashlib.sha256(f"{user.email.lower()}:{req.new_pin}".encode()).hexdigest()
+    user.reset_otp_hash = None
+    db.commit()
+    return {"status": "pin_updated", "message": "Your PIN has been reset. You can now sign in."}
+
+
 @app.post("/matches/find/me", response_model=FindMatchesResponse)
 def api_find_my_matches(req: PersonalMatchRequest, db: Session = Depends(get_db)) -> FindMatchesResponse:
     user = _authenticate_user(db, req.email, req.pin)
     filters = PartnerFilterCriteria(
+        min_age=req.min_age,
+        max_age=req.max_age,
+        cities=req.cities,
+        diets=req.diets,
         min_guna_score=req.min_guna_score,
         manglik_mode=req.manglik_mode,
         allow_dosha_cancellations=req.allow_dosha_cancellations,
         limit=req.limit,
     )
     res = api_find_matches(user.id, filters, db)
+    blocked = _blocked_partner_ids(db, user.id)
+    filtered_matches = [m for m in res.matches if m.partner.id not in blocked]
+    if req.education_contains and req.education_contains.strip():
+        needle = req.education_contains.strip().lower()
+        filtered_matches = [
+            m for m in filtered_matches if m.partner.education and needle in m.partner.education.lower()
+        ]
+    res.matches = filtered_matches
+    res.total_matches_returned = len(filtered_matches)
+
     partner_ids = [m.partner.id for m in res.matches]
     photo_rows = (
         db.query(UserProfile.id, UserProfile.photos_json).filter(UserProfile.id.in_(partner_ids)).all()
