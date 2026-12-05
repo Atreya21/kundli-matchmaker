@@ -273,7 +273,7 @@ GANA_MATRIX: Dict[Tuple[str, str], float] = {
     ("Manushya", "Deva"): 6.0,
     ("Manushya", "Manushya"): 6.0,
     ("Manushya", "Rakshasa"): 0.0,
-    ("Rakshasa", "Deva"): 1.0,
+    ("Rakshasa", "Deva"): 0.0,
     ("Rakshasa", "Manushya"): 0.0,
     ("Rakshasa", "Rakshasa"): 6.0,
 }
