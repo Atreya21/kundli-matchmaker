@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -10,10 +11,10 @@ from typing import List, Optional
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from kundli_engine.analytics import compute_exact_pada_distribution
 from kundli_engine.ephemeris import generate_kundli
 from kundli_engine.matcher import match_kundlis
 from kundli_engine.models import KundliChart
@@ -59,6 +60,28 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+_BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_FIGURES_DIR = os.path.join(_BASE_DIR, "figures")
+_STATIC_DIR = os.path.join(_BASE_DIR, "static")
+if os.path.isdir(_FIGURES_DIR):
+    app.mount("/figures", StaticFiles(directory=_FIGURES_DIR), name="figures")
+
+
+@app.get("/", include_in_schema=False)
+def frontend_index():
+    return FileResponse(os.path.join(_STATIC_DIR, "index.html"))
+
+
+@app.get("/stats/ashtakoot-distribution")
+def get_ashtakoot_distribution():
+    summary_path = os.path.join(_BASE_DIR, "results", "ashtakoot_statistical_study.json")
+    if os.path.isfile(summary_path):
+        with open(summary_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    from kundli_engine.statistical_study import run_statistical_study
+
+    return run_statistical_study(save_dir=_BASE_DIR)
 
 
 def _compute_age_years(birth_utc_iso: str, ref_utc: Optional[datetime] = None) -> int:
@@ -402,15 +425,3 @@ def api_find_matches(
         total_matches_returned=len(limited),
         matches=limited,
     )
-
-
-@app.get("/", include_in_schema=False)
-def serve_frontend():
-    index_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "index.html")
-    return FileResponse(index_path)
-
-
-@app.get("/analytics/ashtakoota-distribution")
-def get_ashtakoota_distribution(allow_dosha_cancellations: bool = True):
-    return compute_exact_pada_distribution(allow_dosha_cancellations=allow_dosha_cancellations)
-
