@@ -45,6 +45,7 @@ class UserRegisterRequest(BaseModel):
     full_name: str = Field(..., min_length=1, max_length=120)
     email: str = Field(..., min_length=3, max_length=255)
     pin: str = Field(default="0000", min_length=4, max_length=16)
+    photos: List[str] = Field(default_factory=list, max_length=3)
     gender: Literal["male", "female", "other"]
     birth: BirthDetails
 
@@ -153,6 +154,10 @@ class MatchedPartnerResult(BaseModel):
     ashtakoota: AshtakootaResult
     matches_optimal_nakshatra: bool
     rank_score: float
+    photos: List[str] = Field(default_factory=list)
+    i_liked: bool = False
+    liked_me: bool = False
+    is_mutual: bool = False
 
 
 class FindMatchesResponse(BaseModel):
@@ -160,6 +165,19 @@ class FindMatchesResponse(BaseModel):
     total_candidates_evaluated: int
     total_matches_returned: int
     matches: List[MatchedPartnerResult]
+
+
+class InterestRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    pin: str = Field(..., min_length=4, max_length=16)
+    target_user_id: int
+
+
+class InterestResponse(BaseModel):
+    from_user_id: int
+    to_user_id: int
+    mutual: bool
+    message: str
 
 
 class PersonalMatchRequest(BaseModel):

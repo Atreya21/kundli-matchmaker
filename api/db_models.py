@@ -71,12 +71,24 @@ class UserProfile(Base):
 
     # Personal access PIN hash (protects personal matches and chat)
     pin_hash = Column(String(128), nullable=True)
+    photos_json = Column(Text, nullable=True)
 
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
+class MatchInterest(Base):
+    """Directed match interest/acceptance; mutual rows unlock chat."""
+
+    __tablename__ = "match_interests"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    from_user_id = Column(Integer, nullable=False, index=True)
+    to_user_id = Column(Integer, nullable=False, index=True)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
 class DirectMessage(Base):
-    """In-app chat message between two matched registered users."""
+    """In-app chat message between two mutually matched registered users."""
 
     __tablename__ = "direct_messages"
 

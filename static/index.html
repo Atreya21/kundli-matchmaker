@@ -287,6 +287,7 @@
           <div><label>Birth Date &amp; Time</label><input id="reg-dt" type="datetime-local" value="1998-06-12T08:15" /></div>
           <div><label>Preferred Min Guna (/36)</label><input id="reg-min-guna" type="number" value="18" /></div>
           <div><label>Manglik Filter</label><select id="reg-manglik"><option value="cancelled_ok">Allow Mutual Cancellation</option><option value="strict">Strict</option><option value="ignore">Ignore</option></select></div>
+          <div><label>Profile Photos (up to 3)</label><input id="reg-photos" type="file" accept="image/*" multiple /></div>
         </div>
         <div class="sub-box"><div class="grid" id="loc-reg"></div></div>
         <div class="actions">
@@ -707,18 +708,45 @@
       } catch (e) { st.textContent = 'Login failed: ' + e.message; }
     }
 
+    async function readResizedPhotos(fileList) {
+      const files = Array.from(fileList || []).slice(0, 3);
+      const out = [];
+      for (const f of files) {
+        const dataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              const scale = Math.min(1, 320 / Math.max(img.width, img.height));
+              const c = document.createElement('canvas');
+              c.width = Math.round(img.width * scale);
+              c.height = Math.round(img.height * scale);
+              c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+              resolve(c.toDataURL('image/jpeg', 0.72));
+            };
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(f);
+        });
+        out.push(dataUrl);
+      }
+      return out;
+    }
+
     async function registerAndFindMatches() {
       const st = document.getElementById('reg-status');
       const name = document.getElementById('reg-name').value.trim();
       const email = document.getElementById('reg-email').value.trim();
       const pin = document.getElementById('reg-pin').value.trim();
       if (!name || !email || pin.length < 4) { st.textContent = 'Enter Full Name, Email, and a 4+ character PIN.'; return; }
-      st.textContent = 'Registering your private profile...';
+      st.textContent = 'Registering your private profile & photos...';
       try {
+        const photos = await readResizedPhotos(document.getElementById('reg-photos').files);
         const reg = await postJSON('/users/register', {
           full_name: name,
           email: email,
           pin: pin,
+          photos: photos,
           gender: document.getElementById('reg-gender').value,
           birth: readLocation('reg', document.getElementById('reg-dt').value),
           city: document.getElementById('reg-city').value,
@@ -738,19 +766,50 @@
       } catch (e) { st.textContent = 'Error: ' + e.message; }
     }
 
+    async function expressInterest(targetId, targetName) {
+      if (!window._auth) return;
+      const res = await postJSON('/matches/interest', {
+        email: window._auth.email,
+        pin: window._auth.pin,
+        target_user_id: targetId
+      });
+      document.getElementById('reg-status').textContent = res.message;
+      const m = await postJSON('/matches/find/me', {
+        email: window._auth.email,
+        pin: window._auth.pin,
+        min_guna_score: parseFloat(document.getElementById('login-min-guna').value || document.getElementById('reg-min-guna').value || '18'),
+        manglik_mode: 'cancelled_ok',
+        allow_dosha_cancellations: true
+      });
+      renderPersonalMatches(window._auth.name, m.matches);
+    }
+
     function renderPersonalMatches(label, matches) {
-      const mRows = matches.map(x => `
+      const mRows = matches.map(x => {
+        const thumbs = (x.photos || []).map(src => `<img src="${src}" alt="Photo" style="width:40px;height:40px;object-fit:cover;border-radius:6px;margin-right:4px;border:1px solid var(--border);" />`).join('');
+        let actionBtn = '';
+        if (x.is_mutual) {
+          actionBtn = `<span class="pill ok">Mutual Match</span> <button class="primary" style="padding:5px 10px;font-size:0.8rem;" onclick="openChatWithPartner(${x.partner.id}, '${x.partner.full_name.replace(/'/g, '')}')">Open Chat</button>`;
+        } else if (x.liked_me) {
+          actionBtn = `<span class="pill ok">Liked You</span> <button class="primary" style="padding:5px 10px;font-size:0.8rem;" onclick="expressInterest(${x.partner.id}, '${x.partner.full_name.replace(/'/g, '')}')">Accept &amp; Unlock Chat</button>`;
+        } else if (x.i_liked) {
+          actionBtn = `<span class="pill warn">Interest Sent (Waiting)</span>`;
+        } else {
+          actionBtn = `<button class="secondary" onclick="expressInterest(${x.partner.id}, '${x.partner.full_name.replace(/'/g, '')}')">Express Interest</button>`;
+        }
+        return `
         <tr>
-          <td><strong>${x.partner.full_name}</strong><br/><span class="lagna-slot">${x.partner.city || x.partner.place_name || ''} (${x.partner.age_years} yrs)</span></td>
+          <td>${thumbs ? `<div style="margin-bottom:4px;">${thumbs}</div>` : ''}<strong>${x.partner.full_name}</strong><br/><span class="lagna-slot">${x.partner.city || x.partner.place_name || ''} (${x.partner.age_years} yrs)</span></td>
           <td>${x.partner.moon_rashi_name}<br/><span class="lagna-slot">${x.partner.moon_nakshatra_name}</span></td>
           <td><strong>${x.ashtakoota.effective_total.toFixed(1)} / 36</strong></td>
           <td>${x.ashtakoota.overall_verdict}</td>
-          <td><button class="secondary" onclick="openChatWithPartner(${x.partner.id}, '${x.partner.full_name.replace(/'/g, '')}')">Chat</button></td>
-        </tr>`).join('') || '<tr><td colspan="5" class="status">No opposite-gender registered matches met your threshold yet. Check back anytime using your Email + PIN!</td></tr>';
+          <td>${actionBtn}</td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="5" class="status">No opposite-gender registered matches met your threshold yet. Check back anytime using your Email + PIN!</td></tr>';
       document.getElementById('reg-output').innerHTML = `
         <div class="card">
           <h2>Your Personal Compatible Matches (${label})</h2>
-          <table><thead><tr><th>Partner</th><th>Moon Rashi &amp; Nakshatra</th><th>Guna Score</th><th>Verdict</th><th>Connect</th></tr></thead><tbody>${mRows}</tbody></table>
+          <table><thead><tr><th>Partner</th><th>Moon Rashi &amp; Nakshatra</th><th>Guna Score</th><th>Verdict</th><th>Connect (Mutual Only)</th></tr></thead><tbody>${mRows}</tbody></table>
         </div>`;
     }
 

@@ -28,9 +28,11 @@ def init_db() -> None:
     insp = inspect(engine)
     if "user_profiles" in insp.get_table_names():
         cols = {c["name"] for c in insp.get_columns("user_profiles")}
-        if "pin_hash" not in cols:
-            with engine.begin() as conn:
+        with engine.begin() as conn:
+            if "pin_hash" not in cols:
                 conn.execute(text("ALTER TABLE user_profiles ADD COLUMN pin_hash VARCHAR(128)"))
+            if "photos_json" not in cols:
+                conn.execute(text("ALTER TABLE user_profiles ADD COLUMN photos_json TEXT"))
 
 
 def get_db() -> Generator[Session, None, None]:

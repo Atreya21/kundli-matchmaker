@@ -108,6 +108,7 @@ def test_private_personal_matches_and_chat(tmp_path, monkeypatch):
                 "full_name": "Riya Sen",
                 "email": "riya@example.com",
                 "pin": "1111",
+                "photos": ["data:image/jpeg;base64,demo1"],
                 "gender": "female",
                 "birth": {"birth_datetime_local": "1999-05-15T10:30:00", "latitude": 22.5726, "longitude": 88.3639, "timezone_name": "Asia/Kolkata"},
             })
@@ -122,20 +123,37 @@ def test_private_personal_matches_and_chat(tmp_path, monkeypatch):
                 "birth": {"birth_datetime_local": "1997-08-20T14:15:00", "latitude": 28.6139, "longitude": 77.2090, "timezone_name": "Asia/Kolkata"},
             })
             assert r2.status_code == 201
+            aarav_id = r2.json()["profile"]["id"]
 
             # Wrong PIN rejected
             bad = client.post("/matches/find/me", json={"email": "aarav@example.com", "pin": "9999", "min_guna_score": 0})
             assert bad.status_code == 401
 
-            # Right PIN returns only Aarav's matches with Riya's email masked
+            # Right PIN returns only Aarav's matches with Riya's email masked & photo included
             ok = client.post("/matches/find/me", json={"email": "aarav@example.com", "pin": "2222", "min_guna_score": 0, "manglik_mode": "ignore"})
             assert ok.status_code == 200
             matches = ok.json()["matches"]
             assert len(matches) == 1
             assert matches[0]["partner"]["full_name"] == "Riya Sen"
             assert matches[0]["partner"]["email"] == "private"
+            assert matches[0]["photos"] == ["data:image/jpeg;base64,demo1"]
+            assert matches[0]["is_mutual"] is False
 
-            # Chat send and fetch
+            # Chat blocked until BOTH express interest
+            blocked = client.post("/chat/send", json={"email": "aarav@example.com", "pin": "2222", "receiver_id": riya_id, "body": "Hi!"})
+            assert blocked.status_code == 403
+
+            i1 = client.post("/matches/interest", json={"email": "aarav@example.com", "pin": "2222", "target_user_id": riya_id})
+            assert i1.status_code == 200 and i1.json()["mutual"] is False
+
+            # Still blocked after only one side likes
+            blocked2 = client.post("/chat/send", json={"email": "aarav@example.com", "pin": "2222", "receiver_id": riya_id, "body": "Hi!"})
+            assert blocked2.status_code == 403
+
+            # Riya accepts -> mutual unlocked!
+            i2 = client.post("/matches/interest", json={"email": "riya@example.com", "pin": "1111", "target_user_id": aarav_id})
+            assert i2.status_code == 200 and i2.json()["mutual"] is True
+
             msg = client.post("/chat/send", json={"email": "aarav@example.com", "pin": "2222", "receiver_id": riya_id, "body": "Hi Riya, our Ashtakoota score looks great!"})
             assert msg.status_code == 201
             thread = client.get(f"/chat/thread/{riya_id}", params={"email": "aarav@example.com", "pin": "2222"})

@@ -23,13 +23,15 @@ from kundli_engine.panchang_verifier import verify_kundli_with_provider
 from kundli_engine.temporal_search import TimeframeSearchResponse, search_compatible_timeframes
 
 from .database import get_db, init_db
-from .db_models import DirectMessage, UserProfile
+from .db_models import DirectMessage, MatchInterest, UserProfile
 from .schemas import (
     ChatMessageResponse,
     ChatSendRequest,
     FindMatchesResponse,
     GenerateKundliRequest,
     GenerateKundliResponse,
+    InterestRequest,
+    InterestResponse,
     KundliCompareRequest,
     KundliCompareResponse,
     MatchedPartnerResult,
@@ -254,6 +256,7 @@ async def api_register_user(
         verification_provider=ver_provider,
         verification_note=ver_note,
         pin_hash=hashlib.sha256(f"{req.email.lower()}:{req.pin}".encode()).hexdigest(),
+        photos_json=json.dumps(req.photos[:3]) if req.photos else "[]",
     )
     db.add(row)
     db.commit()
@@ -347,6 +350,49 @@ def _authenticate_user(db: Session, email: str, pin: str) -> UserProfile:
     return user
 
 
+def _is_mutual_match(db: Session, user_a_id: int, user_b_id: int) -> bool:
+    a_likes_b = (
+        db.query(MatchInterest)
+        .filter(MatchInterest.from_user_id == user_a_id, MatchInterest.to_user_id == user_b_id)
+        .first()
+        is not None
+    )
+    b_likes_a = (
+        db.query(MatchInterest)
+        .filter(MatchInterest.from_user_id == user_b_id, MatchInterest.to_user_id == user_a_id)
+        .first()
+        is not None
+    )
+    return a_likes_b and b_likes_a
+
+
+@app.post("/matches/interest", response_model=InterestResponse)
+def api_express_interest(req: InterestRequest, db: Session = Depends(get_db)) -> InterestResponse:
+    me = _authenticate_user(db, req.email, req.pin)
+    if me.id == req.target_user_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot like yourself")
+    target = db.query(UserProfile).filter(UserProfile.id == req.target_user_id).first()
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target user not found")
+
+    existing = (
+        db.query(MatchInterest)
+        .filter(MatchInterest.from_user_id == me.id, MatchInterest.to_user_id == target.id)
+        .first()
+    )
+    if not existing:
+        db.add(MatchInterest(from_user_id=me.id, to_user_id=target.id))
+        db.commit()
+
+    mutual = _is_mutual_match(db, me.id, target.id)
+    msg = (
+        f"Mutual match confirmed with {target.full_name}! Chat is now unlocked."
+        if mutual
+        else f"Interest sent to {target.full_name}. Chat unlocks once they accept too."
+    )
+    return InterestResponse(from_user_id=me.id, to_user_id=target.id, mutual=mutual, message=msg)
+
+
 @app.post("/matches/find/me", response_model=FindMatchesResponse)
 def api_find_my_matches(req: PersonalMatchRequest, db: Session = Depends(get_db)) -> FindMatchesResponse:
     user = _authenticate_user(db, req.email, req.pin)
@@ -357,8 +403,33 @@ def api_find_my_matches(req: PersonalMatchRequest, db: Session = Depends(get_db)
         limit=req.limit,
     )
     res = api_find_matches(user.id, filters, db)
+    partner_ids = [m.partner.id for m in res.matches]
+    photo_rows = (
+        db.query(UserProfile.id, UserProfile.photos_json).filter(UserProfile.id.in_(partner_ids)).all()
+        if partner_ids
+        else []
+    )
+    photos_map = {}
+    for pid, pjson in photo_rows:
+        try:
+            photos_map[pid] = json.loads(pjson) if pjson else []
+        except Exception:
+            photos_map[pid] = []
+
+    i_liked_set = {
+        r[0]
+        for r in db.query(MatchInterest.to_user_id).filter(MatchInterest.from_user_id == user.id).all()
+    }
+    liked_me_set = {
+        r[0]
+        for r in db.query(MatchInterest.from_user_id).filter(MatchInterest.to_user_id == user.id).all()
+    }
     for m in res.matches:
         m.partner.email = "private"
+        m.photos = photos_map.get(m.partner.id, [])
+        m.i_liked = m.partner.id in i_liked_set
+        m.liked_me = m.partner.id in liked_me_set
+        m.is_mutual = m.i_liked and m.liked_me
     return res
 
 
@@ -471,6 +542,11 @@ def api_send_chat(req: ChatSendRequest, db: Session = Depends(get_db)) -> ChatMe
     receiver = db.query(UserProfile).filter(UserProfile.id == req.receiver_id).first()
     if not receiver:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipient not found")
+    if not _is_mutual_match(db, sender.id, receiver.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chat unlocks only after both users accept the match.",
+        )
     msg = DirectMessage(sender_id=sender.id, receiver_id=receiver.id, body=req.body.strip())
     db.add(msg)
     db.commit()
@@ -496,6 +572,11 @@ def api_get_chat_thread(
     partner = db.query(UserProfile).filter(UserProfile.id == partner_id).first()
     if not partner:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Partner not found")
+    if not _is_mutual_match(db, me.id, partner.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chat unlocks only after both users accept the match.",
+        )
     rows = (
         db.query(DirectMessage)
         .filter(
