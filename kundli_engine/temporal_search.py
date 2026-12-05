@@ -79,6 +79,14 @@ class MonthlyHeatmapEntry(BaseModel):
     window_count: int
 
 
+class ScoreGroup(BaseModel):
+    """All compatible birth windows sharing a specific effective Guna score."""
+
+    score: float
+    count: int
+    windows: List[TimeframeMatchWindow]
+
+
 class TimeframeSearchResponse(BaseModel):
     """Full response from the Reverse Timeframe Compatibility Engine."""
 
@@ -86,10 +94,12 @@ class TimeframeSearchResponse(BaseModel):
     timeframe_start: date
     timeframe_end: date
     total_days_scanned: int
+    total_matching_windows: int
     partner_gender_assumed: str
     ideal_moon_profiles: List[IdealMoonProfile]
     monthly_heatmap: List[MonthlyHeatmapEntry]
     top_windows: List[TimeframeMatchWindow]
+    score_groups: List[ScoreGroup] = Field(default_factory=list)
 
 
 def _subtract_years(ref: date, years: int) -> date:
@@ -473,13 +483,24 @@ def search_compatible_timeframes(
         for m, vals in sorted(monthly_stats.items())
     ]
 
+    grouped: Dict[float, List[TimeframeMatchWindow]] = defaultdict(list)
+    for w in candidates:
+        grouped[round(w.ashtakoota.effective_total, 2)].append(w)
+
+    score_groups = [
+        ScoreGroup(score=sc, count=len(ws), windows=ws)
+        for sc, ws in sorted(grouped.items(), key=lambda kv: kv[0], reverse=True)
+    ]
+
     return TimeframeSearchResponse(
         user_kundli=user_chart,
         timeframe_start=start_date,
         timeframe_end=end_date,
         total_days_scanned=(end_date - start_date).days + 1,
+        total_matching_windows=len(candidates),
         partner_gender_assumed=partner_gender,
         ideal_moon_profiles=ideal_profiles,
         monthly_heatmap=heatmap,
         top_windows=top_windows,
+        score_groups=score_groups,
     )

@@ -110,6 +110,38 @@
     .kpi .label { font-size: 0.76rem; color: var(--muted); }
     .kpi .val { font-size: 1.2rem; font-weight: 700; color: var(--gold); margin-top: 2px; }
     .lagna-slot { font-size: 0.78rem; color: var(--muted); margin-bottom: 2px; }
+    .score-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+    .score-pill {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .score-pill.active {
+      background: var(--accent);
+      color: #082f49;
+      border-color: var(--accent);
+    }
+    .pager { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; }
+    .page-btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 0.8rem;
+    }
+    .page-btn.active {
+      background: var(--gold);
+      color: #0b1120;
+      border-color: var(--gold);
+      font-weight: 700;
+    }
     img.chart { width: 100%; border-radius: 8px; border: 1px solid var(--border); margin-top: 12px; }
   </style>
 </head>
@@ -148,8 +180,8 @@
           <div class="mode-age"><label>Max Partner Age</label><input id="tf-max-age" type="number" value="27" /></div>
           <div class="mode-dates" style="display:none;"><label>Partner Start Date</label><input id="tf-start-date" type="date" value="1998-01-01" /></div>
           <div class="mode-dates" style="display:none;"><label>Partner End Date</label><input id="tf-end-date" type="date" value="2001-12-31" /></div>
-          <div><label>Min Guna Score (/36)</label><input id="tf-min-guna" type="number" value="24" /></div>
-          <div><label>Max Windows Returned</label><input id="tf-max-win" type="number" value="25" /></div>
+          <div><label>Min Guna Score (/36)</label><input id="tf-min-guna" type="number" value="18" /></div>
+          <div><label>Top Lagna-Detailed Limit</label><input id="tf-max-win" type="number" value="50" /></div>
         </div>
         <div class="actions">
           <button class="primary" onclick="runTimeframeSearch()">Discover Compatible Birth Windows</button>
@@ -259,35 +291,79 @@
           payload.custom_end_date = document.getElementById('tf-end-date').value;
         }
         const data = await postJSON('/timeframe/search', payload);
-        const bestScore = data.top_windows.length ? data.top_windows[0].ashtakoota.effective_total : 0;
-        st.textContent = `Scanned ${data.total_days_scanned} days (${data.timeframe_start} to ${data.timeframe_end}) — ${data.top_windows.length} top windows`;
+        const bestScore = data.score_groups && data.score_groups.length ? data.score_groups[0].score : 0;
+        st.textContent = `Scanned ${data.total_days_scanned} days (${data.timeframe_start} to ${data.timeframe_end}) — ${data.total_matching_windows} total matching windows across ${(data.score_groups || []).length} score divisions`;
 
-        const rows = data.top_windows.map(w => {
-          const lagnaHtml = (w.compatible_lagna_windows || []).slice(0, 3).map(lw =>
-            `<div class="lagna-slot">${lw.start_local.slice(11,16)}–${lw.end_local.slice(11,16)} (${lw.lagna_rashi})</div>`
-          ).join('') || '<span class="lagna-slot">All day</span>';
-          return `
-          <tr>
-            <td><strong>${w.start_local.slice(0,16).replace('T',' ')}</strong><br/><span class="lagna-slot">to ${w.end_local.slice(0,16).replace('T',' ')} (${w.duration_hours.toFixed(1)}h)</span></td>
-            <td>${w.partner_moon_rashi}<br/><span class="lagna-slot">${w.partner_moon_nakshatra}</span></td>
-            <td><strong>${w.ashtakoota.effective_total.toFixed(1)} / 36</strong><br/><span class="lagna-slot">Raw ${w.ashtakoota.raw_total.toFixed(1)}</span></td>
-            <td><span class="pill ${w.manglik_compatible_at_midpoint ? 'ok' : 'warn'}">${w.manglik_compatible_at_midpoint ? 'Compatible' : 'Check Manglik'}</span></td>
-            <td>${lagnaHtml}</td>
-          </tr>`;
-        }).join('');
-
-        document.getElementById('tf-output').innerHTML = `
-          <div class="card">
-            <div class="kpi-row">
-              <div class="kpi"><div class="label">Your Moon / Nakshatra</div><div class="val" style="font-size:1rem;">${data.user_kundli.moon_rashi_name} &bull; ${data.user_kundli.moon_nakshatra_name}</div></div>
-              <div class="kpi"><div class="label">Days Swept</div><div class="val">${data.total_days_scanned}</div></div>
-              <div class="kpi"><div class="label">Top Windows Returned</div><div class="val">${data.top_windows.length}</div></div>
-              <div class="kpi"><div class="label">Best Score Found</div><div class="val">${bestScore.toFixed(1)} / 36</div></div>
-            </div>
-            <h2>Top Compatible Partner Birth Windows (${data.timeframe_start} to ${data.timeframe_end})</h2>
-            <table><thead><tr><th>Birth Window (Local)</th><th>Moon Rashi &amp; Nakshatra</th><th>Guna Score</th><th>Manglik</th><th>Intra-Day Lagna Slots</th></tr></thead><tbody>${rows}</tbody></table>
-          </div>`;
+        window._tfData = data;
+        window._tfActiveScoreIdx = 0;
+        window._tfPage = 1;
+        renderTimeframeResults();
       } catch (e) { st.textContent = 'Error: ' + e.message; }
+    }
+
+    function selectScoreGroup(idx) {
+      window._tfActiveScoreIdx = idx;
+      window._tfPage = 1;
+      renderTimeframeResults();
+    }
+
+    function selectScorePage(p) {
+      window._tfPage = p;
+      renderTimeframeResults();
+    }
+
+    function renderTimeframeResults() {
+      const data = window._tfData;
+      if (!data) return;
+      const groups = data.score_groups || [];
+      const bestScore = groups.length ? groups[0].score : 0;
+      const idx = Math.min(window._tfActiveScoreIdx || 0, Math.max(0, groups.length - 1));
+      const activeGroup = groups[idx];
+      const pageSize = 15;
+      const totalInGroup = activeGroup ? activeGroup.windows.length : 0;
+      const totalPages = Math.max(1, Math.ceil(totalInGroup / pageSize));
+      const page = Math.min(window._tfPage || 1, totalPages);
+      const slice = activeGroup ? activeGroup.windows.slice((page - 1) * pageSize, page * pageSize) : [];
+
+      const pillsHtml = groups.map((g, i) => `
+        <button type="button" class="score-pill ${i === idx ? 'active' : ''}" onclick="selectScoreGroup(${i})">
+          ${g.score.toFixed(1)} / 36 (${g.count})
+        </button>`).join('');
+
+      const rows = slice.map(w => {
+        const lagnaHtml = (w.compatible_lagna_windows || []).slice(0, 3).map(lw =>
+          `<div class="lagna-slot">${lw.start_local.slice(11,16)}-${lw.end_local.slice(11,16)} (${lw.lagna_rashi})</div>`
+        ).join('') || '<span class="lagna-slot">Standard</span>';
+        return `
+        <tr>
+          <td><strong>${w.start_local.slice(0,16).replace('T',' ')}</strong><br/><span class="lagna-slot">to ${w.end_local.slice(0,16).replace('T',' ')} (${w.duration_hours.toFixed(1)}h)</span></td>
+          <td>${w.partner_moon_rashi}<br/><span class="lagna-slot">${w.partner_moon_nakshatra}</span></td>
+          <td><strong>${w.ashtakoota.effective_total.toFixed(1)} / 36</strong><br/><span class="lagna-slot">Raw ${w.ashtakoota.raw_total.toFixed(1)}</span></td>
+          <td><span class="pill ${w.manglik_compatible_at_midpoint ? 'ok' : 'warn'}">${w.manglik_compatible_at_midpoint ? 'Compatible' : 'Check Manglik'}</span></td>
+          <td>${lagnaHtml}</td>
+        </tr>`;
+      }).join('');
+
+      const pagesHtml = Array.from({ length: totalPages }, (_, k) => k + 1).map(p => `
+        <button type="button" class="page-btn ${p === page ? 'active' : ''}" onclick="selectScorePage(${p})">Page ${p}</button>`
+      ).join('');
+
+      document.getElementById('tf-output').innerHTML = `
+        <div class="card">
+          <div class="kpi-row">
+            <div class="kpi"><div class="label">Your Moon / Nakshatra</div><div class="val" style="font-size:1rem;">${data.user_kundli.moon_rashi_name} &bull; ${data.user_kundli.moon_nakshatra_name}</div></div>
+            <div class="kpi"><div class="label">Days Swept</div><div class="val">${data.total_days_scanned}</div></div>
+            <div class="kpi"><div class="label">Total Matching Windows</div><div class="val">${data.total_matching_windows}</div></div>
+            <div class="kpi"><div class="label">Best Score Found</div><div class="val">${bestScore.toFixed(1)} / 36</div></div>
+          </div>
+          <h2>Score-Wise Divisions (Descending Order)</h2>
+          <div class="score-tabs">${pillsHtml || '<span class="status">No windows matched this threshold.</span>'}</div>
+          ${activeGroup ? `
+            <p class="status">Showing Score <strong>${activeGroup.score.toFixed(1)} / 36</strong> &mdash; ${totalInGroup} total windows (Page ${page} of ${totalPages})</p>
+            <table><thead><tr><th>Birth Window (Local)</th><th>Moon Rashi &amp; Nakshatra</th><th>Guna Score</th><th>Manglik</th><th>Intra-Day Lagna Slots</th></tr></thead><tbody>${rows}</tbody></table>
+            <div class="pager">${pagesHtml}</div>
+          ` : ''}
+        </div>`;
     }
 
     async function runCompare() {
