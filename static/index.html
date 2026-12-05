@@ -669,8 +669,8 @@
         document.getElementById('cmp-output').innerHTML = `
           <div class="card">
             <div class="kpi-row">
-              <div class="kpi"><div class="label">Effective Guna</div><div class="val">${r.effective_total} / 36</div></div>
-              <div class="kpi"><div class="label">Raw Guna</div><div class="val">${r.raw_total} / 36</div></div>
+              <div class="kpi"><div class="label">Guna Score (Standard / AstroTalk)</div><div class="val">${r.raw_total} / 36</div></div>
+              <div class="kpi"><div class="label">With Dosha Cancellation</div><div class="val">${r.effective_total} / 36</div></div>
               <div class="kpi"><div class="label">Nadi Dosha</div><div class="val">${r.nadi_dosha ? (r.nadi_dosha_cancelled ? 'Cancelled' : 'Yes') : 'No'}</div></div>
               <div class="kpi"><div class="label">Manglik Match</div><div class="val">${r.manglik_compatible ? 'Yes' : 'Caution'}</div></div>
             </div>

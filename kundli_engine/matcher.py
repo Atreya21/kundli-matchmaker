@@ -19,7 +19,8 @@ from .constants import (
 from .ephemeris import NAKSHATRA_SPAN, compute_vashya_for_longitude
 from .models import AshtakootaResult, KootaScore, KundliChart, ManglikAnalysis
 
-_BAD_TARAS = frozenset({3, 5, 7})
+# AstroTalk / odd-count Tara parity treats 3, 5, 7, and 9 as unfavorable directions (1.5 pts each)
+_BAD_TARAS = frozenset({3, 5, 7, 9})
 
 
 def _graha_relation(lord_a: str, lord_b: str) -> str:

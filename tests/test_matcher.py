@@ -69,3 +69,28 @@ def test_full_kundli_match_runs():
     res = match_kundlis(a, b, gender_a="male", gender_b="female")
     assert 0.0 <= res.effective_total <= 36.0
     assert len(res.kootas) == 8
+
+
+def test_astrotalk_benchmark_24_5():
+    girl = generate_kundli(BirthDetails(
+        birth_datetime_local=datetime(2005, 1, 14, 12, 0),
+        latitude=23.9102, longitude=87.5269, timezone_name="Asia/Kolkata",
+    ))
+    boy = generate_kundli(BirthDetails(
+        birth_datetime_local=datetime(2005, 4, 24, 13, 44),
+        latitude=28.6139, longitude=77.2090, timezone_name="Asia/Kolkata",
+    ))
+    res = match_kundlis(girl, boy, gender_a="female", gender_b="male")
+    by_name = {k.name: k.raw_points for k in res.kootas}
+    assert by_name == {
+        "Varna": 1.0,
+        "Vashya": 2.0,
+        "Tara": 1.5,
+        "Yoni": 1.0,
+        "Graha Maitri": 5.0,
+        "Gana": 6.0,
+        "Bhakoot": 0.0,
+        "Nadi": 8.0,
+    }
+    assert res.raw_total == 24.5
+
