@@ -54,7 +54,7 @@
       color: #0b1120;
       border-color: var(--gold);
     }
-    main { max-width: 1120px; margin: 24px auto; padding: 0 20px 48px; }
+    main { max-width: 1140px; margin: 24px auto; padding: 0 20px 48px; }
     .panel { display: none; }
     .panel.active { display: block; }
     .card {
@@ -80,7 +80,7 @@
       border-radius: 6px;
       font-size: 0.9rem;
     }
-    .actions { margin-top: 16px; display: flex; gap: 10px; align-items: center; }
+    .actions { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     button.primary {
       background: var(--accent);
       color: #082f49;
@@ -93,8 +93,8 @@
     }
     button.primary:hover { filter: brightness(1.08); }
     .status { font-size: 0.85rem; color: var(--muted); }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.88rem; }
-    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.86rem; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
     th { color: var(--gold); font-weight: 600; }
     .pill {
       display: inline-block;
@@ -108,7 +108,8 @@
     .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
     .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
     .kpi .label { font-size: 0.76rem; color: var(--muted); }
-    .kpi .val { font-size: 1.25rem; font-weight: 700; color: var(--gold); margin-top: 2px; }
+    .kpi .val { font-size: 1.2rem; font-weight: 700; color: var(--gold); margin-top: 2px; }
+    .lagna-slot { font-size: 0.78rem; color: var(--muted); margin-bottom: 2px; }
     img.chart { width: 100%; border-radius: 8px; border: 1px solid var(--border); margin-top: 12px; }
   </style>
 </head>
@@ -133,16 +134,25 @@
         <h2>Reverse Timeframe Discovery (Sweep Partner Birth Windows)</h2>
         <div class="grid">
           <div><label>Your Birth Date &amp; Time</label><input id="tf-dt" type="datetime-local" value="1999-05-15T10:30" /></div>
-          <div><label>Latitude</label><input id="tf-lat" type="number" step="0.0001" value="28.6139" /></div>
-          <div><label>Longitude</label><input id="tf-lon" type="number" step="0.0001" value="77.2090" /></div>
-          <div><label>Your Gender</label><select id="tf-gender"><option value="male">Male (seek Bride)</option><option value="female">Female (seek Groom)</option></select></div>
-          <div><label>Min Partner Age</label><input id="tf-min-age" type="number" value="24" /></div>
-          <div><label>Max Partner Age</label><input id="tf-max-age" type="number" value="27" /></div>
-          <div><label>Min Guna Score</label><input id="tf-min-guna" type="number" value="24" /></div>
-          <div><label>Top Windows</label><input id="tf-top-k" type="number" value="12" /></div>
+          <div><label>Your Birth Latitude</label><input id="tf-lat" type="number" step="0.0001" value="28.6139" /></div>
+          <div><label>Your Birth Longitude</label><input id="tf-lon" type="number" step="0.0001" value="77.2090" /></div>
+          <div><label>Your Gender</label><select id="tf-gender"><option value="male">Male (seek Female)</option><option value="female">Female (seek Male)</option></select></div>
+          <div>
+            <label>Sweep Mode</label>
+            <select id="tf-mode" onchange="toggleSweepMode()">
+              <option value="age">By Partner Age Range</option>
+              <option value="dates">By Custom Date Range</option>
+            </select>
+          </div>
+          <div class="mode-age"><label>Min Partner Age</label><input id="tf-min-age" type="number" value="24" /></div>
+          <div class="mode-age"><label>Max Partner Age</label><input id="tf-max-age" type="number" value="27" /></div>
+          <div class="mode-dates" style="display:none;"><label>Partner Start Date</label><input id="tf-start-date" type="date" value="1998-01-01" /></div>
+          <div class="mode-dates" style="display:none;"><label>Partner End Date</label><input id="tf-end-date" type="date" value="2001-12-31" /></div>
+          <div><label>Min Guna Score (/36)</label><input id="tf-min-guna" type="number" value="24" /></div>
+          <div><label>Max Windows Returned</label><input id="tf-max-win" type="number" value="25" /></div>
         </div>
         <div class="actions">
-          <button class="primary" onclick="runTimeframeSearch()">Sweep Compatible Windows</button>
+          <button class="primary" onclick="runTimeframeSearch()">Discover Compatible Birth Windows</button>
           <span id="tf-status" class="status"></span>
         </div>
       </div>
@@ -154,12 +164,12 @@
       <div class="card">
         <h2>Compare Two Kundlis (36-Guna Ashtakoota + Dosha &amp; Manglik)</h2>
         <div class="grid">
-          <div><label>Bride Birth Date &amp; Time</label><input id="cmp-b-dt" type="datetime-local" value="1999-05-15T10:30" /></div>
-          <div><label>Bride Lat</label><input id="cmp-b-lat" type="number" step="0.0001" value="28.6139" /></div>
-          <div><label>Bride Lon</label><input id="cmp-b-lon" type="number" step="0.0001" value="77.2090" /></div>
-          <div><label>Groom Birth Date &amp; Time</label><input id="cmp-g-dt" type="datetime-local" value="1997-08-20T14:15" /></div>
-          <div><label>Groom Lat</label><input id="cmp-g-lat" type="number" step="0.0001" value="22.5726" /></div>
-          <div><label>Groom Lon</label><input id="cmp-g-lon" type="number" step="0.0001" value="88.3639" /></div>
+          <div><label>Person A (Bride) Birth Date &amp; Time</label><input id="cmp-b-dt" type="datetime-local" value="1999-05-15T10:30" /></div>
+          <div><label>Person A Lat</label><input id="cmp-b-lat" type="number" step="0.0001" value="28.6139" /></div>
+          <div><label>Person A Lon</label><input id="cmp-b-lon" type="number" step="0.0001" value="77.2090" /></div>
+          <div><label>Person B (Groom) Birth Date &amp; Time</label><input id="cmp-g-dt" type="datetime-local" value="1997-08-20T14:15" /></div>
+          <div><label>Person B Lat</label><input id="cmp-g-lat" type="number" step="0.0001" value="22.5726" /></div>
+          <div><label>Person B Lon</label><input id="cmp-g-lon" type="number" step="0.0001" value="88.3639" /></div>
         </div>
         <div class="actions">
           <button class="primary" onclick="runCompare()">Compute 36-Guna Match</button>
@@ -209,6 +219,12 @@
       });
     });
 
+    function toggleSweepMode() {
+      const mode = document.getElementById('tf-mode').value;
+      document.querySelectorAll('.mode-age').forEach(el => el.style.display = mode === 'age' ? 'block' : 'none');
+      document.querySelectorAll('.mode-dates').forEach(el => el.style.display = mode === 'dates' ? 'block' : 'none');
+    }
+
     async function postJSON(url, body) {
       const res = await fetch(url, {
         method: 'POST',
@@ -223,32 +239,53 @@
       const st = document.getElementById('tf-status');
       st.textContent = 'Sweeping Swiss Ephemeris...';
       try {
-        const data = await postJSON('/timeframe/search', {
-          seeker_birth: {
+        const mode = document.getElementById('tf-mode').value;
+        const payload = {
+          birth: {
             birth_datetime_local: document.getElementById('tf-dt').value + ':00',
             latitude: parseFloat(document.getElementById('tf-lat').value),
             longitude: parseFloat(document.getElementById('tf-lon').value),
             timezone_name: 'Asia/Kolkata'
           },
-          seeker_gender: document.getElementById('tf-gender').value,
+          user_gender: document.getElementById('tf-gender').value,
           min_age: parseInt(document.getElementById('tf-min-age').value, 10),
           max_age: parseInt(document.getElementById('tf-max-age').value, 10),
           min_guna_score: parseFloat(document.getElementById('tf-min-guna').value),
-          top_k: parseInt(document.getElementById('tf-top-k').value, 10)
-        });
-        st.textContent = `Found ${data.top_windows.length} ranked windows`;
-        const rows = data.top_windows.map(w => `
+          max_windows: parseInt(document.getElementById('tf-max-win').value, 10),
+          include_intraday_lagna_windows: true
+        };
+        if (mode === 'dates') {
+          payload.custom_start_date = document.getElementById('tf-start-date').value;
+          payload.custom_end_date = document.getElementById('tf-end-date').value;
+        }
+        const data = await postJSON('/timeframe/search', payload);
+        const bestScore = data.top_windows.length ? data.top_windows[0].ashtakoota.effective_total : 0;
+        st.textContent = `Scanned ${data.total_days_scanned} days (${data.timeframe_start} to ${data.timeframe_end}) — ${data.top_windows.length} top windows`;
+
+        const rows = data.top_windows.map(w => {
+          const lagnaHtml = (w.compatible_lagna_windows || []).slice(0, 3).map(lw =>
+            `<div class="lagna-slot">${lw.start_local.slice(11,16)}–${lw.end_local.slice(11,16)} (${lw.lagna_rashi})</div>`
+          ).join('') || '<span class="lagna-slot">All day</span>';
+          return `
           <tr>
-            <td>${w.start_utc.slice(0,16).replace('T',' ')} &rarr; ${w.end_utc.slice(0,16).replace('T',' ')}</td>
-            <td>${w.partner_moon_rashi}</td>
-            <td>${w.partner_nakshatra}</td>
-            <td><strong>${w.effective_guna.toFixed(1)} / 36</strong></td>
-            <td><span class="pill ${w.manglik_compatible ? 'ok' : 'warn'}">${w.manglik_compatible ? 'Compatible' : 'Check Manglik'}</span></td>
-          </tr>`).join('');
+            <td><strong>${w.start_local.slice(0,16).replace('T',' ')}</strong><br/><span class="lagna-slot">to ${w.end_local.slice(0,16).replace('T',' ')} (${w.duration_hours.toFixed(1)}h)</span></td>
+            <td>${w.partner_moon_rashi}<br/><span class="lagna-slot">${w.partner_moon_nakshatra}</span></td>
+            <td><strong>${w.ashtakoota.effective_total.toFixed(1)} / 36</strong><br/><span class="lagna-slot">Raw ${w.ashtakoota.raw_total.toFixed(1)}</span></td>
+            <td><span class="pill ${w.manglik_compatible_at_midpoint ? 'ok' : 'warn'}">${w.manglik_compatible_at_midpoint ? 'Compatible' : 'Check Manglik'}</span></td>
+            <td>${lagnaHtml}</td>
+          </tr>`;
+        }).join('');
+
         document.getElementById('tf-output').innerHTML = `
           <div class="card">
-            <h2>Top Compatible Partner Birth Windows</h2>
-            <table><thead><tr><th>Window (UTC)</th><th>Moon Rashi</th><th>Nakshatra</th><th>Guna Score</th><th>Manglik</th></tr></thead><tbody>${rows}</tbody></table>
+            <div class="kpi-row">
+              <div class="kpi"><div class="label">Your Moon / Nakshatra</div><div class="val" style="font-size:1rem;">${data.user_kundli.moon_rashi_name} &bull; ${data.user_kundli.moon_nakshatra_name}</div></div>
+              <div class="kpi"><div class="label">Days Swept</div><div class="val">${data.total_days_scanned}</div></div>
+              <div class="kpi"><div class="label">Top Windows Returned</div><div class="val">${data.top_windows.length}</div></div>
+              <div class="kpi"><div class="label">Best Score Found</div><div class="val">${bestScore.toFixed(1)} / 36</div></div>
+            </div>
+            <h2>Top Compatible Partner Birth Windows (${data.timeframe_start} to ${data.timeframe_end})</h2>
+            <table><thead><tr><th>Birth Window (Local)</th><th>Moon Rashi &amp; Nakshatra</th><th>Guna Score</th><th>Manglik</th><th>Intra-Day Lagna Slots</th></tr></thead><tbody>${rows}</tbody></table>
           </div>`;
       } catch (e) { st.textContent = 'Error: ' + e.message; }
     }
@@ -258,21 +295,23 @@
       st.textContent = 'Computing...';
       try {
         const data = await postJSON('/matches/kundli-compare', {
-          bride: {
+          birth_a: {
             birth_datetime_local: document.getElementById('cmp-b-dt').value + ':00',
             latitude: parseFloat(document.getElementById('cmp-b-lat').value),
             longitude: parseFloat(document.getElementById('cmp-b-lon').value),
             timezone_name: 'Asia/Kolkata'
           },
-          groom: {
+          gender_a: 'female',
+          birth_b: {
             birth_datetime_local: document.getElementById('cmp-g-dt').value + ':00',
             latitude: parseFloat(document.getElementById('cmp-g-lat').value),
             longitude: parseFloat(document.getElementById('cmp-g-lon').value),
             timezone_name: 'Asia/Kolkata'
           },
+          gender_b: 'male',
           allow_dosha_cancellations: true
         });
-        const r = data.compatibility;
+        const r = data.ashtakoota;
         st.textContent = r.overall_verdict;
         const rows = r.kootas.map(k => `
           <tr>
@@ -298,13 +337,16 @@
       const st = document.getElementById('k-status');
       st.textContent = 'Generating...';
       try {
-        const c = await postJSON('/kundli/generate', {
-          birth_datetime_local: document.getElementById('k-dt').value + ':00',
-          latitude: parseFloat(document.getElementById('k-lat').value),
-          longitude: parseFloat(document.getElementById('k-lon').value),
-          timezone_name: 'Asia/Kolkata',
-          ayanamsha: document.getElementById('k-aya').value
+        const res = await postJSON('/kundli/generate', {
+          birth: {
+            birth_datetime_local: document.getElementById('k-dt').value + ':00',
+            latitude: parseFloat(document.getElementById('k-lat').value),
+            longitude: parseFloat(document.getElementById('k-lon').value),
+            timezone_name: 'Asia/Kolkata',
+            ayanamsha: document.getElementById('k-aya').value
+          }
         });
+        const c = res.kundli;
         st.textContent = `${c.moon_rashi_name} · ${c.moon_nakshatra_name} (Pada ${c.moon_pada})`;
         const rows = Object.values(c.planets).map(p => `
           <tr>

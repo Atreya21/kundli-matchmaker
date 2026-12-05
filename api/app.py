@@ -173,6 +173,8 @@ def api_timeframe_search(req: TimeframeSearchRequest) -> TimeframeSearchResponse
         include_intraday_lagna_windows=req.include_intraday_lagna_windows,
         max_windows=req.max_windows,
         reference_date=req.reference_date,
+        custom_start_date=req.custom_start_date,
+        custom_end_date=req.custom_end_date,
     )
 
 

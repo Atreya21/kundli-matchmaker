@@ -278,10 +278,21 @@ def search_compatible_timeframes(
     include_intraday_lagna_windows: bool = True,
     max_windows: int = 50,
     reference_date: Optional[date] = None,
+    custom_start_date: Optional[date] = None,
+    custom_end_date: Optional[date] = None,
 ) -> TimeframeSearchResponse:
     """Sweep partner's preferred birth-date timeframe and return optimal compatibility windows."""
-    if min_age > max_age:
-        raise ValueError("min_age cannot exceed max_age")
+    if custom_start_date and custom_end_date:
+        if custom_start_date > custom_end_date:
+            raise ValueError("custom_start_date cannot exceed custom_end_date")
+        start_date = custom_start_date
+        end_date = custom_end_date
+    else:
+        if min_age > max_age:
+            raise ValueError("min_age cannot exceed max_age")
+        ref_day = reference_date or datetime.now(ZoneInfo(user_birth.timezone_name)).date()
+        start_date = _subtract_years(ref_day, max_age)
+        end_date = _subtract_years(ref_day, min_age)
 
     user_chart = generate_kundli(user_birth)
     user_moon_lon = user_chart.planets["Moon"].longitude
@@ -290,10 +301,6 @@ def search_compatible_timeframes(
     if not partner_gender:
         ug = user_gender.strip().lower()
         partner_gender = "female" if ug == "male" else ("male" if ug == "female" else "other")
-
-    ref_day = reference_date or datetime.now(tz).date()
-    start_date = _subtract_years(ref_day, max_age)
-    end_date = _subtract_years(ref_day, min_age)
 
     start_utc = datetime(start_date.year, start_date.month, start_date.day, 0, 0, tzinfo=tz).astimezone(
         timezone.utc

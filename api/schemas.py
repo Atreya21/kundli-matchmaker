@@ -29,14 +29,16 @@ class TimeframeSearchRequest(BaseModel):
     birth: BirthDetails
     user_gender: Literal["male", "female", "other"] = "male"
     partner_gender: Optional[Literal["male", "female", "other"]] = None
-    min_age: int = Field(..., ge=18, le=80)
-    max_age: int = Field(..., ge=18, le=80)
+    min_age: int = Field(default=24, ge=18, le=80)
+    max_age: int = Field(default=28, ge=18, le=80)
     min_guna_score: float = Field(default=24.0, ge=0.0, le=36.0)
     allow_dosha_cancellations: bool = True
     require_manglik_match: bool = True
     include_intraday_lagna_windows: bool = True
     max_windows: int = Field(default=50, ge=1, le=200)
     reference_date: Optional[date] = None
+    custom_start_date: Optional[date] = None
+    custom_end_date: Optional[date] = None
 
 
 class UserRegisterRequest(BaseModel):
